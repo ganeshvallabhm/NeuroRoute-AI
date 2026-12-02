@@ -1,5 +1,13 @@
 # ARCHITECTURE.md — NeuroRoute AI System Architecture
 
+## Phase 4 Frontend Integration
+
+- The existing Vite/React frontend remains the application shell.
+- Lovable visual tokens and presentation patterns were adapted without importing its mock adapter or TanStack SSR stack.
+- The frontend uses typed REST calls to FastAPI for inference, documents, model status, components, telemetry, workflows, routing policy, and feedback.
+- Workflow visualization uses `@xyflow/react` with backend node/edge data and explicit empty/error states.
+- Benchmark views contain no synthetic accuracy or performance claims.
+
 ## Phase 3 Reliability Corrections
 
 - Confidence estimation is separate from reason-coded stopping decisions.

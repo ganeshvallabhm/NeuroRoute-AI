@@ -11,8 +11,11 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@xyflow/react": "^13.0.3",
+    "lucide-react": "^1.86.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",

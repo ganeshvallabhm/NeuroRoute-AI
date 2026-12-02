@@ -254,3 +254,128 @@ export function submitRunFeedback(runId: string, isCorrect: boolean): Promise<{ 
     body: JSON.stringify({ run_id: runId, is_correct: isCorrect }),
   });
 }
+
+export interface ComponentDTO {
+  component_id: string;
+  category: string;
+  name: string;
+  description: string;
+  capabilities: string[];
+  timeout_seconds: number;
+  allowlisted: boolean;
+  uses_llm: boolean;
+}
+
+export interface ComponentsResponse {
+  components: ComponentDTO[];
+  total_count: number;
+}
+
+export interface TelemetryRunDTO {
+  run_id: string;
+  endpoint: string;
+  request_summary: string;
+  status: string;
+  complexity_tier: string | null;
+  complexity_score: number | null;
+  total_latency_ms: number | null;
+  total_prompt_tokens: number | null;
+  total_completion_tokens: number | null;
+  total_thinking_tokens: number | null;
+  total_tokens: number | null;
+  estimated_equivalent_cost_usd: number | null;
+  cost_status: string;
+  error_category: string | null;
+  error_message: string | null;
+  created_at: string;
+}
+
+export interface TelemetryRunsResponse {
+  runs: TelemetryRunDTO[];
+  total_count: number;
+}
+
+export interface TelemetrySummaryResponse {
+  total_runs: number;
+  total_component_executions: number;
+  runs_by_status: Record<string, number>;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_thinking_tokens: number;
+  total_provider_reported_tokens: number;
+  total_actual_billed_cost_usd: number | null;
+  total_estimated_equivalent_cost_usd: number | null;
+  unknown_cost_execution_count: number;
+  usage_missing_count: number;
+  cost_coverage: {
+    value: number | null;
+    known_model_calls: number;
+    unknown_model_calls: number;
+    complete: boolean;
+  };
+  components: Array<{
+    component_id: string;
+    component_category: string;
+    execution_count: number;
+    success_count: number;
+    error_count: number;
+    avg_latency_ms: number;
+  }>;
+}
+
+export interface RoutingPolicyStatDTO {
+  capability_key: string;
+  component_id: string;
+  sample_count: number;
+  verified_correct_count: number;
+  failure_count: number;
+  escalation_count: number;
+  avg_latency_ms: number;
+  avg_tokens: number;
+  correctness_rate: number | null;
+  eligible_for_routing: boolean;
+}
+
+export interface RoutingPolicyResponse {
+  min_sample_threshold: number;
+  stats: RoutingPolicyStatDTO[];
+}
+
+export function fetchComponents(signal?: AbortSignal): Promise<ComponentsResponse> {
+  return requestJson<ComponentsResponse>("/api/v1/components", { method: "GET", signal });
+}
+
+export function fetchTelemetryRuns(limit = 50, signal?: AbortSignal): Promise<TelemetryRunsResponse> {
+  return requestJson<TelemetryRunsResponse>(`/api/v1/telemetry/runs?limit=${limit}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export function fetchTelemetrySummary(signal?: AbortSignal): Promise<TelemetrySummaryResponse> {
+  return requestJson<TelemetrySummaryResponse>("/api/v1/telemetry/summary", {
+    method: "GET",
+    signal,
+  });
+}
+
+export function fetchRoutingPolicy(signal?: AbortSignal): Promise<RoutingPolicyResponse> {
+  return requestJson<RoutingPolicyResponse>("/api/v1/routing/policy", {
+    method: "GET",
+    signal,
+  });
+}
+
+export function fetchRunWorkflow(runId: string, signal?: AbortSignal): Promise<{
+  run_id: string;
+  workflow_graph: WorkflowGraphDTO;
+  graph_revisions: WorkflowGraphDTO[];
+  confidence: ConfidenceReportDTO;
+  budget_usage: unknown;
+  termination_reason: string;
+}> {
+  return requestJson(`/api/v1/infer/${encodeURIComponent(runId)}/workflow`, {
+    method: "GET",
+    signal,
+  });
+}

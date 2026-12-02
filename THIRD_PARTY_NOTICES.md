@@ -33,8 +33,10 @@ This document discloses third-party open-source packages, model providers/IDs, a
 | `@testing-library/react` | 16.3.3 | React UI testing utilities | MIT License |
 | `@testing-library/jest-dom` | 6.9.1 | DOM assertion matchers | MIT License |
 | jsdom | 26.1.0 | DOM environment for Vitest tests | MIT License |
-
-*(Planned for Phase 3: `@xyflow/react` [MIT], `recharts` [MIT], `lucide-react` [ISC], and shadcn/ui component patterns [MIT]. They will be recorded with exact installed versions when added.)*
+| `@xyflow/react` | 13.0.3 | Interactive workflow graph visualization | MIT License |
+| `recharts` | 3.11.3 | Prepared chart and telemetry visualization support | MIT License |
+| `lucide-react` | 1.86.0 | Interface icons | ISC License |
+| Lovable AI-assisted design | Exported design source | Neural Command Center visual shell and design tokens; adapted manually into the existing Vite frontend | Lovable terms of use |
 
 ## 3. Configurable External / Local Model Providers & Model IDs
 
@@ -47,3 +49,4 @@ NeuroRoute AI is provider-independent and bundles no proprietary model weights. 
 ## 4. AI Development Tools Disclosure
 
 - Architecture scaffolding, code generation, documentation drafting, and automated test implementation in this workspace are AI-assisted (Google Antigravity AI coding assistant) under developer supervision and review, per SpectoV National Hackathon 2026 project rules.
+- Lovable AI-assisted design tooling supplied the premium Neural Command Center visual prototype. Only compatible presentation components and styles were adapted into NeuroRoute; Lovable mock data, its TanStack routing, Lovable Cloud, authentication, and payment functionality were not imported.

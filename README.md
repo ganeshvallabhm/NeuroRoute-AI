@@ -5,6 +5,10 @@
 
 NeuroRoute AI is an adaptive inference infrastructure platform that dynamically combines deterministic tools, lexical document retrieval, vision validation, complexity estimation, provider-independent models, and SQLite telemetry.
 
+## Phase 4 Lovable UI Integration
+
+The premium Neural Command Center visual design has been adapted into the existing Vite/React frontend. The integration uses the live FastAPI API for inference, documents, model registry, telemetry, workflow inspection, routing policy, and feedback. Lovable mock fixtures and its separate TanStack SSR application are not used by the production frontend.
+
 ---
 
 ## Current Status
