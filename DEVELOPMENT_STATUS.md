@@ -17,6 +17,7 @@
 - [x] Initialized React + Vite + TypeScript + Tailwind CSS frontend (`frontend/`) with typed API client (`src/lib/api.ts`) and Phase 0 Connectivity Console (`src/App.tsx`).
 - [x] Added automated backend (`pytest`: 7 tests) and frontend (`vitest`: 2 tests) test suites and verified TypeScript + Vite production build (`tsc -b && vite build`).
 - [x] Started both FastAPI (`http://127.0.0.1:8000`) and Vite (`http://127.0.0.1:5173/`) and verified HTTP responses, CORS headers, model slot listing, and connectivity endpoint behavior.
+- [x] Verified Git exclusions (`.env`, `.venv/`, `node_modules/`, `dist/`, `.pytest_cache/`, `__pycache__/`, `*.db`), scanned commit history (`b8c2b1b`, `5514970`, `ab890db`) for secrets (0 matches), connected `origin` (`https://github.com/ganeshvallabhm/NeuroRoute-AI.git`), and pushed `main` to GitHub.
 
 ### Remaining / Deferred to Subsequent Phases
 - [ ] Live Chrome DevTools automated browser click-through could not run because Chrome remote debugging (`DevToolsActivePort`) was not active on the host; manual browser inspection at `http://127.0.0.1:5173/` or enabling `chrome://inspect/#remote-debugging` will verify interactive browser rendering directly.
@@ -40,6 +41,13 @@
   - `POST /api/v1/models/test-connectivity` -> `200 OK` (`connected_count: 0`, honest `unconfigured` statuses).
   - `GET http://127.0.0.1:5173/` -> `200 OK`, `NeuroRoute AI` title verified.
   - `python -m app.check_connectivity` -> printed JSON status report for all 4 slots, exited `1` since 0 slots were reachable.
+
+## GitHub Repository & Remote Status
+
+- **Remote (`origin`)**: `https://github.com/ganeshvallabhm/NeuroRoute-AI.git`
+- **Tracked Branch**: `main` -> `origin/main`
+- **Pushed Commits Verified**: `b8c2b1b`, `5514970`, `ab890db` (`git ls-remote origin` verified `refs/heads/main` at `ab890db3893118f1a3c31c38a983202ff3d7532d`, followed by this status update commit).
+- **Exclusion & Secret Audit**: `.env`, `.env.*`, `backend/.venv/`, `frontend/node_modules/`, `frontend/dist/`, `backend/.pytest_cache/`, `__pycache__/`, and `*.db` verified ignored via `.gitignore`; `git grep` secret scan across commit history returned zero exposed credentials.
 
 ## Known Issues & Missing Credentials
 
