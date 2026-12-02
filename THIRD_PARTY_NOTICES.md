@@ -34,9 +34,9 @@ This document discloses third-party open-source packages, model providers/IDs, a
 
 ## 3. Configurable External / Local Model Providers & Model IDs
 
-NeuroRoute AI is provider-independent and bundles no proprietary model weights. Default `.env.example` templates reference:
-- **Groq OpenAI-Compatible API** (`llama-3.1-8b-instant`, `llama-3.3-70b-versatile`) — user supplies own free-tier/paid `GROQ_API_KEY`.
-- **Google Gemini API** (`gemini-2.5-flash`) — user supplies own free-tier/paid `GEMINI_API_KEY`.
+NeuroRoute AI is provider-independent and bundles no proprietary model weights. Default `.env.example` templates and verified Free Tier configurations reference:
+- **Google Gemini API** (`gemini-3.5-flash-lite`, `gemini-3-flash-preview`, plus compatible discovered free-tier options such as `gemini-flash-lite-latest` and `gemma-4-26b-a4b-it`) — user supplies own free-tier/paid `GEMINI_API_KEY`.
+- **Groq OpenAI-Compatible API** (`llama-3.1-8b-instant`, `llama-3.3-70b-versatile`) — optional user-supplied `GROQ_API_KEY`.
 - **OpenRouter / OpenAI-Compatible Endpoints** — optional user-configured endpoints.
 - **Ollama** — optional open-source local model runner (`http://localhost:11434`).
 

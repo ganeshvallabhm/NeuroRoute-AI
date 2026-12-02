@@ -74,14 +74,14 @@ class Settings(BaseSettings):
 
     # Model Slot: Vision
     neuroroute_vision_provider: ProviderKind = "gemini"
-    neuroroute_vision_model_id: str = "gemini-2.5-flash"
+    neuroroute_vision_model_id: str = "gemini-3.5-flash-lite"
     neuroroute_vision_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     neuroroute_vision_api_key_env: str = "GEMINI_API_KEY"
     neuroroute_vision_api_key: SecretStr | None = None
 
     # Model Slot: Verifier
     neuroroute_verifier_provider: ProviderKind = "gemini"
-    neuroroute_verifier_model_id: str = "gemini-2.5-flash"
+    neuroroute_verifier_model_id: str = "gemini-3-flash-preview"
     neuroroute_verifier_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     neuroroute_verifier_api_key_env: str = "GEMINI_API_KEY"
     neuroroute_verifier_api_key: SecretStr | None = None

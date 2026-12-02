@@ -103,7 +103,12 @@ async def test_gemini_adapter_mock_transport_and_multimodal_payload() -> None:
             json={
                 "candidates": [
                     {
-                        "content": {"parts": [{"text": "Image verified OK."}]},
+                        "content": {
+                            "parts": [
+                                {"thought": True, "text": "Internal reasoning"},
+                                {"text": "Image verified OK."},
+                            ]
+                        },
                         "finishReason": "STOP",
                     }
                 ],

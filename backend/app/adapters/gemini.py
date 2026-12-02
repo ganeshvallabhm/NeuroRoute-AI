@@ -96,7 +96,7 @@ class GeminiAdapter(BaseModelAdapter):
         text_fragments = [
             str(part.get("text", ""))
             for part in (parts or [])
-            if isinstance(part, dict) and part.get("text")
+            if isinstance(part, dict) and part.get("text") and not part.get("thought")
         ]
         content = "".join(text_fragments).strip()
         if not content:

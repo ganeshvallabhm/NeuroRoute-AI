@@ -199,8 +199,8 @@ class BaseModelAdapter(ABC):
         probe_request = ModelRequest(
             messages=[ModelMessage(role="user", content=prompt)],
             temperature=0.0,
-            max_tokens=24,
-            timeout_seconds=min(self.timeout_seconds, 15.0),
+            max_tokens=256,
+            timeout_seconds=min(self.timeout_seconds, 20.0),
         )
         start = time.perf_counter()
         try:
