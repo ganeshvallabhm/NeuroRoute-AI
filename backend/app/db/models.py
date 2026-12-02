@@ -51,6 +51,65 @@ class InferenceRun(Base):
         cascade="all, delete-orphan",
         order_by="VerificationEscalationEvent.created_at",
     )
+    workflow_detail: Mapped["WorkflowRunDetail | None"] = relationship(
+        back_populates="run",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+
+
+class WorkflowRunDetail(Base):
+    """Persisted Phase 2 workflow graph, revisions, confidence, and budget metadata."""
+
+    __tablename__ = "workflow_run_details"
+
+    run_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("inference_runs.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    optimization_preference: Mapped[str] = mapped_column(String(32))
+    workflow_json: Mapped[str] = mapped_column(Text)
+    revisions_json: Mapped[str] = mapped_column(Text, default="[]")
+    confidence_json: Mapped[str] = mapped_column(Text)
+    budget_json: Mapped[str] = mapped_column(Text)
+    termination_reason: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+    run: Mapped["InferenceRun"] = relationship(back_populates="workflow_detail")
+
+
+class RoutingFeedbackStat(Base):
+    """Aggregated historical performance grouped by capability_key and component_id."""
+
+    __tablename__ = "routing_feedback_stats"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid_hex)
+    capability_key: Mapped[str] = mapped_column(String(128), index=True)
+    component_id: Mapped[str] = mapped_column(String(64), index=True)
+    sample_count: Mapped[int] = mapped_column(Integer, default=0)
+    verified_correct_count: Mapped[int] = mapped_column(Integer, default=0)
+    failure_count: Mapped[int] = mapped_column(Integer, default=0)
+    escalation_count: Mapped[int] = mapped_column(Integer, default=0)
+    total_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+
+class InferenceFeedback(Base):
+    """Explicit user/evaluator correctness feedback linked to an InferenceRun."""
+
+    __tablename__ = "inference_feedback"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid_hex)
+    run_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("inference_runs.id", ondelete="CASCADE"),
+        index=True,
+    )
+    is_correct: Mapped[bool] = mapped_column(Boolean)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
 
 
 class ComponentExecution(Base):

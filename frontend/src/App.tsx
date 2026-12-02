@@ -9,6 +9,7 @@ import {
   getApiBaseUrl,
   testModelConnectivity,
 } from "./lib/api";
+import { InferencePlayground } from "./components/InferencePlayground";
 
 export function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -213,6 +214,8 @@ export function App() {
           <p className="text-sm text-slate-400">Loading model slots...</p>
         )}
       </section>
+
+      <InferencePlayground />
     </main>
   );
 }

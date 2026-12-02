@@ -9,7 +9,10 @@ NeuroRoute AI is an adaptive inference infrastructure platform that dynamically 
 
 ## Current Status
 
-**Phase 1 (Foundational Computational Components, Complexity Estimator, SQLite Persistence & Telemetry)** is complete and verified:
+**Phase 2 (Adaptive DAG Inference, Verification, Bounded Escalation, Optimizer & Playground)** is complete and verified:
+- **Adaptive Inference**: `POST /api/v1/infer` dynamically plans, validates (Kahn's topological sort), and executes computational DAGs asynchronously with `BudgetController` reservations, task-specific verification, heuristic confidence, bounded escalation, and `RoutingOptimizer` feedback (`/api/v1/feedback`, `/api/v1/routing/policy`).
+- **Minimal Frontend Playground**: Live React playground at `http://127.0.0.1:5173/` supporting query input, optimization preferences, document/image uploads, workflow node inspection, and feedback.
+- **Manual Demo Guide**: See [docs/PHASE2_DEMO_GUIDE.md](./docs/PHASE2_DEMO_GUIDE.md).
 - **SQLite Persistence**: `inference_runs`, `component_executions`, `documents`, `document_chunks`, and `verification_escalation_events` (WAL mode + foreign keys).
 - **Allowlisted Computational Components** (`GET /api/v1/components`):
   - Safe AST Deterministic Calculator (`POST /api/v1/tools/calculator/execute`, zero LLM / zero `eval()`).

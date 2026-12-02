@@ -11,8 +11,11 @@ from app.db.models import (
     ComponentExecution,
     DocumentChunk,
     DocumentRecord,
+    InferenceFeedback,
     InferenceRun,
+    RoutingFeedbackStat,
     VerificationEscalationEvent,
+    WorkflowRunDetail,
 )
 
 __all__ = [
@@ -20,8 +23,11 @@ __all__ = [
     "ComponentExecution",
     "DocumentChunk",
     "DocumentRecord",
+    "InferenceFeedback",
     "InferenceRun",
+    "RoutingFeedbackStat",
     "VerificationEscalationEvent",
+    "WorkflowRunDetail",
     "create_db_engine",
     "create_session_factory",
     "init_db",

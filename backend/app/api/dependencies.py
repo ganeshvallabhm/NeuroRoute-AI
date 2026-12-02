@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.adapters.registry import AdapterRegistry
 from app.components.registry import ComponentRegistry
 from app.core.config import Settings
+from app.engine.optimizer import RoutingOptimizer
+from app.engine.orchestrator import AdaptiveInferenceOrchestrator
 from app.services.telemetry import TelemetryService
 from app.tools.ingestion import DocumentIngestionService
 
@@ -38,3 +40,13 @@ def get_telemetry_service(request: Request) -> TelemetryService:
 def get_ingestion_service(request: Request) -> DocumentIngestionService:
     """Retrieve DocumentIngestionService stored on FastAPI app state."""
     return request.app.state.ingestion_service
+
+
+def get_routing_optimizer(request: Request) -> RoutingOptimizer:
+    """Retrieve RoutingOptimizer stored on FastAPI app state."""
+    return request.app.state.routing_optimizer
+
+
+def get_orchestrator(request: Request) -> AdaptiveInferenceOrchestrator:
+    """Retrieve AdaptiveInferenceOrchestrator stored on FastAPI app state."""
+    return request.app.state.orchestrator

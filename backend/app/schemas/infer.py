@@ -1,0 +1,210 @@
+"""Strongly typed Phase 2 adaptive inference, DAG, verification, confidence, and feedback schemas."""
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from app.engine.estimator import ComplexityAnalysisOutput
+
+OptimizationPreference = Literal["speed", "balanced", "cost_efficiency", "reliability"]
+NodeStatus = Literal["pending", "running", "completed", "failed", "skipped", "cancelled"]
+ExecutionStatus = Literal[
+    "completed",
+    "partial",
+    "failed",
+    "budget_exhausted",
+    "insufficient_evidence",
+]
+
+
+class InferRequest(BaseModel):
+    """Adaptive inference request supporting text, documents, image, and budget controls."""
+
+    query: str = Field(min_length=1, max_length=8000)
+    document_ids: list[str] | None = Field(default=None, max_length=50)
+    image_base64: str | None = None
+    image_content_type: str | None = None
+    optimization_preference: OptimizationPreference = "balanced"
+    max_model_calls: int = Field(default=4, ge=0, le=20)
+    max_execution_seconds: float = Field(default=30.0, gt=0.5, le=120.0)
+    max_token_budget: int = Field(default=8000, ge=64, le=100000)
+    max_escalations: int = Field(default=2, ge=0, le=5)
+    require_structured_output: bool | None = None
+
+
+class WorkflowNodeSpec(BaseModel):
+    """Single computational node in a generated execution DAG."""
+
+    node_id: str
+    component_id: str
+    input_params: dict[str, Any] = Field(default_factory=dict)
+    dependencies: list[str] = Field(default_factory=list)
+    output_bindings: dict[str, str] = Field(default_factory=dict)
+    required_capabilities: list[str] = Field(default_factory=list)
+    timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
+    status: NodeStatus = "pending"
+    resource_constraints: dict[str, Any] = Field(default_factory=dict)
+    latency_ms: float | None = None
+    error_message: str | None = None
+
+
+class WorkflowEdge(BaseModel):
+    """Directed dependency edge between two workflow nodes."""
+
+    source: str
+    target: str
+    binding: str | None = None
+
+
+class WorkflowGraph(BaseModel):
+    """Validated Directed Acyclic Graph representing an inference plan."""
+
+    graph_id: str
+    revision: int = 0
+    nodes: list[WorkflowNodeSpec]
+    edges: list[WorkflowEdge]
+    rationale: str
+
+
+class EvidenceCitation(BaseModel):
+    """Retrieved passage citation linked to a persisted document chunk."""
+
+    document_id: str
+    chunk_id: str
+    source_filename: str
+    page_number: int | None = None
+    relevance_score: float
+    excerpt: str
+
+
+class VerificationCheckResult(BaseModel):
+    """Outcome of a task-specific verification check."""
+
+    check_name: str
+    check_type: Literal[
+        "deterministic",
+        "citation",
+        "structured_json",
+        "heuristic_model",
+        "vision_structural",
+    ]
+    passed: bool | None
+    details: str
+    is_independent: bool = True
+
+
+class ConfidenceSignal(BaseModel):
+    """Observable signal contributing to heuristic confidence estimation."""
+
+    signal: str
+    value: float | None
+    weight: float
+    explanation: str
+
+
+class ConfidenceReport(BaseModel):
+    """Explainable, explicitly uncalibrated heuristic confidence assessment."""
+
+    score: float | None
+    level: Literal["high", "medium", "low", "insufficient", "unknown"]
+    is_heuristic: bool = True
+    signals: list[ConfidenceSignal]
+    applied_rules: list[str]
+    missing_evidence: list[str]
+    known_limitations: list[str]
+
+
+class EscalationEventDTO(BaseModel):
+    """Record of a bounded corrective escalation attempt."""
+
+    attempt: int
+    trigger_reason: str
+    action_taken: str
+    added_node_ids: list[str]
+    succeeded: bool
+
+
+class BudgetUsageSummary(BaseModel):
+    """Enforced computational budget limits and reconciled consumption."""
+
+    max_model_calls: int
+    used_model_calls: int
+    max_execution_seconds: float
+    elapsed_seconds: float
+    max_token_budget: int
+    used_total_tokens: int
+    max_escalations: int
+    used_escalations: int
+    note: str = (
+        "Provider-reported total tokens are reconciled after execution; exact provider-side "
+        "token usage cannot be hard-capped mid-flight."
+    )
+
+
+class InferResponse(BaseModel):
+    """Full adaptive inference response including workflow graph, verification, and telemetry."""
+
+    run_id: str
+    request_analysis: ComplexityAnalysisOutput
+    workflow_graph: WorkflowGraph
+    graph_revisions: list[WorkflowGraph] = Field(default_factory=list)
+    final_answer: str | None
+    evidence_citations: list[EvidenceCitation] = Field(default_factory=list)
+    verification_results: list[VerificationCheckResult] = Field(default_factory=list)
+    confidence: ConfidenceReport
+    escalation_events: list[EscalationEventDTO] = Field(default_factory=list)
+    execution_status: ExecutionStatus
+    total_latency_ms: float
+    model_calls: int
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    thinking_tokens: int | None = None
+    total_tokens: int | None = None
+    cost_status: str = "unknown"
+    actual_billed_cost_usd: float | None = None
+    estimated_equivalent_cost_usd: float | None = None
+    budget_usage: BudgetUsageSummary
+    termination_reason: str
+    warnings: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+
+
+class FeedbackRequest(BaseModel):
+    """Explicit correctness feedback submitted for historical routing optimization."""
+
+    run_id: str = Field(min_length=1, max_length=64)
+    is_correct: bool
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class FeedbackResponse(BaseModel):
+    """Confirmation of persisted feedback and updated routing statistics."""
+
+    feedback_id: str
+    run_id: str
+    is_correct: bool
+    updated_capability_keys: list[str]
+    created_at: datetime
+
+
+class RoutingPolicyStatDTO(BaseModel):
+    """Aggregated historical performance and policy eligibility for a capability/component."""
+
+    capability_key: str
+    component_id: str
+    sample_count: int
+    verified_correct_count: int
+    failure_count: int
+    escalation_count: int
+    avg_latency_ms: float
+    avg_tokens: float
+    correctness_rate: float | None
+    eligible_for_routing: bool
+
+
+class RoutingPolicyResponse(BaseModel):
+    """Current historical routing optimizer statistics and minimum sample threshold."""
+
+    min_sample_threshold: int
+    stats: list[RoutingPolicyStatDTO]

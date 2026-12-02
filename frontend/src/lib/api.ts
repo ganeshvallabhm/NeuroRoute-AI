@@ -96,3 +96,149 @@ export function testModelConnectivity(
     body: JSON.stringify({ slot: slot ?? null, prompt }),
   });
 }
+
+export type OptimizationPreference = "speed" | "balanced" | "cost_efficiency" | "reliability";
+
+export interface InferRequestPayload {
+  query: string;
+  document_ids?: string[] | null;
+  image_base64?: string | null;
+  image_content_type?: string | null;
+  optimization_preference?: OptimizationPreference;
+  max_model_calls?: number;
+  max_execution_seconds?: number;
+  max_token_budget?: number;
+  max_escalations?: number;
+}
+
+export interface WorkflowNodeDTO {
+  node_id: string;
+  component_id: string;
+  dependencies: string[];
+  required_capabilities: string[];
+  status: string;
+  latency_ms: number | null;
+  error_message: string | null;
+}
+
+export interface WorkflowEdgeDTO {
+  source: string;
+  target: string;
+  binding: string | null;
+}
+
+export interface WorkflowGraphDTO {
+  graph_id: string;
+  revision: number;
+  nodes: WorkflowNodeDTO[];
+  edges: WorkflowEdgeDTO[];
+  rationale: string;
+}
+
+export interface VerificationCheckDTO {
+  check_name: string;
+  check_type: string;
+  passed: boolean | null;
+  details: string;
+}
+
+export interface ConfidenceSignalDTO {
+  signal: string;
+  value: number | null;
+  weight: number;
+  explanation: string;
+}
+
+export interface ConfidenceReportDTO {
+  score: number | null;
+  level: string;
+  is_heuristic: boolean;
+  signals: ConfidenceSignalDTO[];
+  missing_evidence: string[];
+}
+
+export interface EscalationEventDTO {
+  attempt: number;
+  trigger_reason: string;
+  action_taken: string;
+  added_node_ids: string[];
+  succeeded: boolean;
+}
+
+export interface EvidenceCitationDTO {
+  document_id: string;
+  chunk_id: string;
+  source_filename: string;
+  page_number: number | null;
+  relevance_score: number;
+  excerpt: string;
+}
+
+export interface InferResponseDTO {
+  run_id: string;
+  request_analysis: {
+    complexity_score: number;
+    complexity_band: string;
+    detected_task_types: string[];
+    required_capabilities: string[];
+    estimator_type: string;
+  };
+  workflow_graph: WorkflowGraphDTO;
+  final_answer: string | null;
+  evidence_citations: EvidenceCitationDTO[];
+  verification_results: VerificationCheckDTO[];
+  confidence: ConfidenceReportDTO;
+  escalation_events: EscalationEventDTO[];
+  execution_status: string;
+  total_latency_ms: number;
+  model_calls: number;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  thinking_tokens: number | null;
+  total_tokens: number | null;
+  cost_status: string;
+  termination_reason: string;
+  warnings: string[];
+}
+
+export interface DocumentSummaryDTO {
+  document_id: string;
+  filename: string;
+  chunk_count: number;
+  page_count: number;
+}
+
+export function runAdaptiveInference(payload: InferRequestPayload): Promise<InferResponseDTO> {
+  return requestJson<InferResponseDTO>("/api/v1/infer", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchDocuments(signal?: AbortSignal): Promise<{ documents: DocumentSummaryDTO[] }> {
+  return requestJson<{ documents: DocumentSummaryDTO[] }>("/api/v1/documents", {
+    method: "GET",
+    signal,
+  });
+}
+
+export async function uploadDocumentFile(file: File): Promise<{ document_id: string; filename: string }> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch(`${getApiBaseUrl()}/api/v1/documents/upload`, {
+    method: "POST",
+    body: form,
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`HTTP ${response.status}: ${text || response.statusText}`);
+  }
+  return (await response.json()) as { document_id: string; filename: string };
+}
+
+export function submitRunFeedback(runId: string, isCorrect: boolean): Promise<{ feedback_id: string }> {
+  return requestJson<{ feedback_id: string }>("/api/v1/feedback", {
+    method: "POST",
+    body: JSON.stringify({ run_id: runId, is_correct: isCorrect }),
+  });
+}

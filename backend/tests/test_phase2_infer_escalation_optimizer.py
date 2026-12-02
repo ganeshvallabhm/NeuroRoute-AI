@@ -1,0 +1,163 @@
+"""End-to-end Phase 2 tests for /api/v1/infer, escalation, insufficient evidence, and optimizer."""
+
+from fastapi.testclient import TestClient
+import httpx
+
+from app.core.config import Settings
+from app.main import create_app
+
+
+def _gemini_settings(**overrides: object) -> Settings:
+    base: dict[str, object] = {
+        "neuroroute_database_url": "sqlite:///:memory:",
+        "gemini_api_key": "test-gemini-secret-never-leak",
+        "neuroroute_lightweight_provider": "gemini",
+        "neuroroute_lightweight_model_id": "gemini-3.5-flash-lite",
+        "neuroroute_lightweight_base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "neuroroute_lightweight_api_key_env": "GEMINI_API_KEY",
+        "neuroroute_advanced_provider": "gemini",
+        "neuroroute_advanced_model_id": "gemini-3-flash-preview",
+        "neuroroute_advanced_base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "neuroroute_advanced_api_key_env": "GEMINI_API_KEY",
+        "neuroroute_verifier_provider": "gemini",
+        "neuroroute_verifier_model_id": "gemini-3-flash-preview",
+        "neuroroute_verifier_base_url": "https://generativelanguage.googleapis.com/v1beta",
+        "neuroroute_verifier_api_key_env": "GEMINI_API_KEY",
+        "neuroroute_retry_backoff_seconds": 0.0,
+    }
+    base.update(overrides)
+    return Settings(_env_file=None, **base)  # type: ignore[arg-type]
+
+
+def test_infer_deterministic_math_and_budget_exhaustion() -> None:
+    app = create_app(settings=_gemini_settings())
+    client = TestClient(app)
+
+    # Pure math: 0 model calls
+    math_resp = client.post("/api/v1/infer", json={"query": "Calculate 247 * 36"})
+    assert math_resp.status_code == 200
+    body = math_resp.json()
+    assert body["final_answer"] == "8892"
+    assert body["model_calls"] == 0
+    assert body["execution_status"] == "completed"
+    assert body["confidence"]["level"] == "high"
+
+    # Workflow endpoint inspection
+    wf = client.get(f"/api/v1/infer/{body['run_id']}/workflow")
+    assert wf.status_code == 200
+    assert wf.json()["workflow_graph"]["nodes"][0]["component_id"] == "tool.calculator"
+
+    # Insufficient budget (max_model_calls=0 on LLM query)
+    tight_resp = client.post(
+        "/api/v1/infer",
+        json={"query": "What is the capital of France?", "max_model_calls": 0},
+    )
+    assert tight_resp.status_code == 200
+    tight_body = tight_resp.json()
+    assert tight_body["execution_status"] == "budget_exhausted"
+    assert tight_body["confidence"]["level"] == "unknown"
+
+
+def test_infer_bounded_escalation_and_insufficient_evidence() -> None:
+    call_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        url = str(request.url)
+        if "gemini-3.5-flash-lite" in url:
+            # Return invalid JSON to trigger structured_json verification failure -> escalation
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [{"content": {"parts": [{"text": "not valid json"}]}, "finishReason": "STOP"}],
+                    "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 3, "totalTokenCount": 13},
+                },
+            )
+        if call_count == 2:
+            # Advanced escalation returns valid JSON
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [{"content": {"parts": [{"text": '{"answer": "ok"}'}]}, "finishReason": "STOP"}],
+                    "usageMetadata": {"promptTokenCount": 15, "candidatesTokenCount": 5, "totalTokenCount": 30},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "PASS: Valid JSON."}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 4, "totalTokenCount": 20},
+            },
+        )
+
+    app = create_app(settings=_gemini_settings(), transport=httpx.MockTransport(handler))
+    client = TestClient(app)
+
+    resp = client.post(
+        "/api/v1/infer",
+        json={
+            "query": "Return a JSON summary of NeuroRoute.",
+            "optimization_preference": "cost_efficiency",
+            "require_structured_output": True,
+            "max_escalations": 1,
+        },
+    )
+    assert resp.status_code == 200
+    assert "test-gemini-secret-never-leak" not in resp.text
+    data = resp.json()
+    assert len(data["escalation_events"]) == 1
+    assert data["escalation_events"][0]["succeeded"] is True
+    assert data["workflow_graph"]["revision"] == 1
+    assert data["final_answer"] == '{"answer": "ok"}'
+
+    # Insufficient evidence on missing document corpus
+    insuff = client.post(
+        "/api/v1/infer",
+        json={"query": "According to the uploaded document, what is the budget?", "max_escalations": 0},
+    )
+    assert insuff.status_code == 200
+    assert insuff.json()["execution_status"] == "insufficient_evidence"
+
+
+def test_historical_feedback_routing_optimizer_shifts_preference() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Paris"}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 8, "candidatesTokenCount": 1, "totalTokenCount": 9},
+            },
+        )
+
+    app = create_app(settings=_gemini_settings(), transport=httpx.MockTransport(handler))
+    client = TestClient(app)
+    optimizer = app.state.routing_optimizer
+
+    # Generate 5 runs on lightweight and mark them incorrect
+    for _ in range(5):
+        r = client.post("/api/v1/infer", json={"query": "What is the capital of France?"}).json()
+        fb = client.post("/api/v1/feedback", json={"run_id": r["run_id"], "is_correct": False})
+        assert fb.status_code == 200
+
+    # Generate 5 runs on advanced (reliability) and mark them correct
+    for _ in range(5):
+        r = client.post(
+            "/api/v1/infer",
+            json={"query": "What is the capital of France?", "optimization_preference": "reliability"},
+        ).json()
+        client.post("/api/v1/feedback", json={"run_id": r["run_id"], "is_correct": True})
+
+    chosen, reason = optimizer.select_preferred_model_component(
+        capability_key="trivial_lookup",
+        default_component="model.lightweight",
+        eligible_components=["model.lightweight", "model.advanced"],
+        preference="balanced",
+    )
+    assert chosen == "model.advanced"
+    assert "Historical optimizer selected" in reason
+
+    policy_resp = client.get("/api/v1/routing/policy")
+    assert policy_resp.status_code == 200
+    assert policy_resp.json()["min_sample_threshold"] == 5
+    assert len(policy_resp.json()["stats"]) >= 2

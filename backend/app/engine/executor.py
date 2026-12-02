@@ -1,0 +1,182 @@
+"""Asynchronous DAG execution engine with dependency handling and budget enforcement."""
+
+import asyncio
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.components.base import ComponentExecutionResult
+from app.components.registry import ComponentRegistry
+from app.engine.budget import BudgetController, BudgetExceededError
+from app.engine.dag import validate_workflow_graph
+from app.schemas.infer import WorkflowGraph, WorkflowNodeSpec
+from app.services.telemetry import ComponentTelemetryInput
+
+
+@dataclass
+class DAGExecutionState:
+    """Mutable state accumulated while executing a validated DAG."""
+
+    outputs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    results: dict[str, ComponentExecutionResult] = field(default_factory=dict)
+    telemetry_items: list[ComponentTelemetryInput] = field(default_factory=list)
+    termination_reason: str = "completed"
+    warnings: list[str] = field(default_factory=list)
+
+
+def _compose_model_prompt(
+    base_query: str,
+    node: WorkflowNodeSpec,
+    outputs: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Assemble grounded prompt for synthesis or verifier nodes from upstream outputs."""
+    params = dict(node.input_params)
+    for k, v in list(params.items()):
+        if isinstance(v, str) and v.startswith("$"):
+            ref_node, _, ref_field = v[1:].partition(".")
+            upstream = outputs.get(ref_node, {})
+            params[k] = upstream.get(ref_field, "")
+
+    if node.component_id in {"model.lightweight", "model.advanced"} and node.dependencies:
+        sections = [f"User Question: {base_query}"]
+        for dep_id in node.dependencies:
+            dep_out = outputs.get(dep_id, {})
+            if "hits" in dep_out:
+                hits = dep_out.get("hits") or []
+                if hits:
+                    passages = "\n".join(
+                        f"- [doc={h['document_id']} chunk={h['chunk_id']} page={h.get('page_number')}]: {h['excerpt']}"
+                        for h in hits
+                    )
+                    sections.append(f"Retrieved Passages:\n{passages}")
+                else:
+                    sections.append("Retrieved Passages: None found.")
+            if "formatted_result" in dep_out:
+                sections.append(
+                    f"Deterministic Calculator Result ({dep_out.get('expression')}): "
+                    f"{dep_out.get('formatted_result')}"
+                )
+            if "response" in dep_out and dep_id.startswith("vision"):
+                sections.append(f"Vision Analysis:\n{dep_out.get('response')}")
+        sections.append(
+            "Answer concisely using only verified tool/retrieved facts where provided. "
+            "If evidence is insufficient, state what is missing."
+        )
+        params["prompt"] = "\n\n".join(sections)
+
+    if node.component_id == "model.verifier" and "evidence" not in params:
+        ev_parts: list[str] = []
+        for dep_out in outputs.values():
+            if "hits" in dep_out and dep_out["hits"]:
+                ev_parts.append(
+                    "; ".join(h["excerpt"][:200] for h in dep_out["hits"][:3])
+                )
+            if "formatted_result" in dep_out:
+                ev_parts.append(f"Calculator={dep_out['formatted_result']}")
+        if ev_parts:
+            params["evidence"] = "\n".join(ev_parts)[:3500]
+
+    return params
+
+
+class AsyncDAGExecutor:
+    """Executes validated DAGs asynchronously with parallel independent branches."""
+
+    def __init__(self, *, registry: ComponentRegistry, max_nodes: int) -> None:
+        self._registry = registry
+        self._max_nodes = max_nodes
+
+    async def execute_graph(
+        self,
+        *,
+        graph: WorkflowGraph,
+        base_query: str,
+        budget: BudgetController,
+        state: DAGExecutionState | None = None,
+    ) -> DAGExecutionState:
+        """Run all pending nodes in topological dependency order."""
+        validate_workflow_graph(graph, registry=self._registry, max_nodes=self._max_nodes)
+        exec_state = state or DAGExecutionState()
+        node_map = {n.node_id: n for n in graph.nodes}
+
+        while True:
+            pending = [n for n in graph.nodes if n.status == "pending"]
+            if not pending:
+                break
+
+            # Skip any pending node whose dependency failed/skipped/cancelled
+            progressed = False
+            for node in pending:
+                dep_statuses = [node_map[d].status for d in node.dependencies]
+                if any(s in {"failed", "skipped", "cancelled"} for s in dep_statuses):
+                    node.status = "skipped"
+                    node.error_message = "Skipped because upstream dependency did not complete."
+                    progressed = True
+
+            ready = [
+                n
+                for n in graph.nodes
+                if n.status == "pending"
+                and all(node_map[d].status == "completed" for d in n.dependencies)
+            ]
+            if not ready:
+                if progressed:
+                    continue
+                break
+
+            async def _run_node(node: WorkflowNodeSpec) -> None:
+                component = self._registry.get(node.component_id)
+                if component.uses_llm:
+                    try:
+                        await budget.reserve_model_call()
+                    except BudgetExceededError as exc:
+                        node.status = "cancelled"
+                        node.error_message = exc.reason
+                        exec_state.termination_reason = "budget_exhausted"
+                        exec_state.warnings.append(exc.reason)
+                        return
+
+                if budget.is_time_exceeded():
+                    node.status = "cancelled"
+                    node.error_message = "Execution duration budget exhausted."
+                    exec_state.termination_reason = "budget_exhausted"
+                    return
+
+                node.status = "running"
+                effective_params = _compose_model_prompt(base_query, node, exec_state.outputs)
+                result = await component.execute(effective_params)
+                node.latency_ms = result.latency_ms
+                exec_state.results[node.node_id] = result
+
+                if result.usage and result.usage.total_tokens:
+                    await budget.reconcile_tokens(result.usage.total_tokens)
+
+                exec_state.telemetry_items.append(
+                    ComponentTelemetryInput(
+                        component_id=result.component_id,
+                        component_category=result.category,
+                        provider=result.provider,
+                        model_id=result.model_id,
+                        latency_ms=result.latency_ms,
+                        usage=result.usage,
+                        is_model_call=result.is_model_call,
+                        status=result.status,
+                        error_category=result.error_category,
+                        error_message=result.error_message,
+                        metadata={"node_id": node.node_id, "revision": graph.revision},
+                    )
+                )
+
+                if result.status == "success" and result.output is not None:
+                    node.status = "completed"
+                    exec_state.outputs[node.node_id] = result.output
+                else:
+                    node.status = "failed"
+                    node.error_message = result.error_message or f"Node {node.node_id} failed."
+                    if result.error_category == "rate_limited":
+                        exec_state.warnings.append(
+                            f"Provider rate limit hit on {node.component_id}; not retried."
+                        )
+
+            await asyncio.gather(*(_run_node(n) for n in ready))
+
+        return exec_state

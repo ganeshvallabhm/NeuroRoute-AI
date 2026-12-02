@@ -13,6 +13,7 @@ from app.api.complexity import router as complexity_router
 from app.api.components import router as components_router
 from app.api.documents import router as documents_router
 from app.api.health import router as health_router
+from app.api.infer import router as infer_router
 from app.api.models import router as models_router
 from app.api.telemetry import router as telemetry_router
 from app.api.tools import router as tools_router
@@ -20,6 +21,8 @@ from app.components.model_components import build_component_registry
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.db.database import create_db_engine, create_session_factory, init_db
+from app.engine.optimizer import RoutingOptimizer
+from app.engine.orchestrator import AdaptiveInferenceOrchestrator
 from app.services.reliability import ModelCallGuard
 from app.services.telemetry import TelemetryService
 from app.tools.ingestion import DocumentIngestionService
@@ -52,6 +55,15 @@ def create_app(
         call_guard=call_guard,
         ingestion_service=ingestion_service,
     )
+    routing_optimizer = RoutingOptimizer(session_factory=session_factory)
+    orchestrator = AdaptiveInferenceOrchestrator(
+        settings=resolved_settings,
+        session_factory=session_factory,
+        registry=component_registry,
+        telemetry=telemetry_service,
+        ingestion=ingestion_service,
+        optimizer=routing_optimizer,
+    )
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
@@ -80,6 +92,8 @@ def create_app(
     app.state.telemetry_service = telemetry_service
     app.state.ingestion_service = ingestion_service
     app.state.component_registry = component_registry
+    app.state.routing_optimizer = routing_optimizer
+    app.state.orchestrator = orchestrator
 
     app.add_middleware(
         CORSMiddleware,
@@ -98,6 +112,7 @@ def create_app(
     app.include_router(documents_router, prefix=api_prefix)
     app.include_router(complexity_router, prefix=api_prefix)
     app.include_router(telemetry_router, prefix=api_prefix)
+    app.include_router(infer_router, prefix=api_prefix)
 
     return app
 
