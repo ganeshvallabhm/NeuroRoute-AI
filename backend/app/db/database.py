@@ -64,6 +64,31 @@ def init_db(engine: Engine) -> None:
     from app.db import models  # noqa: F401  # Ensure ORM models register on Base.metadata
 
     Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as connection:
+            table_names = {
+                row[0]
+                for row in connection.exec_driver_sql(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()
+            }
+            if "inference_feedback" in table_names:
+                connection.exec_driver_sql(
+                    """
+                    DELETE FROM inference_feedback
+                    WHERE rowid NOT IN (
+                        SELECT MIN(rowid)
+                        FROM inference_feedback
+                        GROUP BY run_id
+                    )
+                    """
+                )
+                connection.exec_driver_sql(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_inference_feedback_run_id
+                    ON inference_feedback(run_id)
+                    """
+                )
 
 
 @contextmanager

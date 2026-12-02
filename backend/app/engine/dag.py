@@ -1,6 +1,7 @@
 """Compositional Dynamic DAG Planner and strict pre-execution DAG Validator."""
 
 from collections import deque
+import re
 from uuid import uuid4
 
 from app.components.registry import ComponentRegistry
@@ -17,6 +18,9 @@ from app.schemas.infer import (
 
 class DAGValidationError(ValueError):
     """Raised when a generated workflow graph fails structural, allowlist, or bound checks."""
+
+
+_INTERNAL_OUTPUT_REF_RE = re.compile(r"^\$([A-Za-z_][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
 
 
 def validate_workflow_graph(
@@ -54,6 +58,28 @@ def validate_workflow_graph(
     in_degree: dict[str, int] = {nid: 0 for nid in node_map}
     adj: dict[str, list[str]] = {nid: [] for nid in node_map}
 
+    declared_edges: set[tuple[str, str]] = set()
+    for edge in graph.edges:
+        if edge.source not in node_map:
+            raise DAGValidationError(
+                f"Edge references unknown source node '{edge.source}'."
+            )
+        if edge.target not in node_map:
+            raise DAGValidationError(
+                f"Edge references unknown target node '{edge.target}'."
+            )
+        pair = (edge.source, edge.target)
+        if pair in declared_edges:
+            raise DAGValidationError(
+                f"Duplicate edge detected from '{edge.source}' to '{edge.target}'."
+            )
+        declared_edges.add(pair)
+        target = node_map[edge.target]
+        if edge.source not in target.dependencies:
+            raise DAGValidationError(
+                f"Edge '{edge.source}' -> '{edge.target}' is inconsistent with node dependencies."
+            )
+
     for node in graph.nodes:
         for dep_id in node.dependencies:
             if dep_id not in node_map:
@@ -64,14 +90,27 @@ def validate_workflow_graph(
                 raise DAGValidationError(f"Self-dependency cycle on node '{node.node_id}'.")
             adj[dep_id].append(node.node_id)
             in_degree[node.node_id] += 1
+            if (dep_id, node.node_id) not in declared_edges:
+                raise DAGValidationError(
+                    f"Dependency '{dep_id}' -> '{node.node_id}' has no corresponding graph edge."
+                )
 
         for param_val in node.input_params.values():
-            if isinstance(param_val, str) and param_val.startswith("$"):
-                ref_node = param_val[1:].split(".", 1)[0]
+            if isinstance(param_val, str):
+                match = _INTERNAL_OUTPUT_REF_RE.match(param_val)
+                if match is None:
+                    continue
+                ref_node, ref_field = match.groups()
                 if ref_node not in node.dependencies:
                     raise DAGValidationError(
                         f"Node '{node.node_id}' references output '{param_val}' "
                         f"without declaring '{ref_node}' as a dependency."
+                    )
+                upstream = node_map[ref_node]
+                if ref_field not in upstream.output_bindings:
+                    raise DAGValidationError(
+                        f"Node '{node.node_id}' references unknown output field "
+                        f"'{ref_field}' on '{ref_node}'."
                     )
 
     # Kahn's topological sort for cycle detection
@@ -216,7 +255,20 @@ class WorkflowPlanner:
             rationale_parts.append("Added bounded vision handler node.")
 
         # 3. Synthesis / Generation node (if not purely handled by vision alone)
-        if not has_image or needs_doc or needs_math or needs_reasoning:
+        missing_required_doc = (
+            needs_doc
+            and analysis.available_document_count == 0
+            and not request.document_ids
+        )
+        missing_required_image = (
+            "vision_referenced_missing_image" in analysis.detected_task_types
+            and not has_image
+        )
+        if (
+            not missing_required_doc
+            and not missing_required_image
+            and (not has_image or needs_doc or needs_math or needs_reasoning)
+        ):
             default_model = "model.lightweight"
             if (
                 request.optimization_preference == "reliability"
@@ -228,12 +280,19 @@ class WorkflowPlanner:
             if request.optimization_preference in {"speed", "cost_efficiency"} and not needs_reasoning:
                 default_model = "model.lightweight"
 
-            chosen_model, opt_reason = self._optimizer.select_preferred_model_component(
-                capability_key=analysis.complexity_band,
-                default_component=default_model,
-                eligible_components=["model.lightweight", "model.advanced"],
-                preference=request.optimization_preference,
-            )
+            if request.optimization_preference == "reliability":
+                chosen_model = "model.advanced"
+                opt_reason = (
+                    "Reliability preference requires model.advanced; historical routing "
+                    "cannot bypass the explicit reliability constraint."
+                )
+            else:
+                chosen_model, opt_reason = self._optimizer.select_preferred_model_component(
+                    capability_key=analysis.complexity_band,
+                    default_component=default_model,
+                    eligible_components=["model.lightweight", "model.advanced"],
+                    preference=request.optimization_preference,
+                )
             rationale_parts.append(opt_reason)
 
             synth_id = "synth_1"

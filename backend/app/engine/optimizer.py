@@ -1,6 +1,7 @@
 """Lightweight historical feedback-based routing optimizer."""
 
 from datetime import UTC, datetime
+import json
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -45,25 +46,41 @@ class RoutingOptimizer:
             session.flush()
 
             cap_key = run.complexity_tier or "general"
-            seen_components: set[str] = set()
-            for ex in run.executions:
-                if ex.component_category not in {"model", "verifier"}:
-                    continue
-                if ex.component_id in seen_components:
-                    continue
-                seen_components.add(ex.component_id)
+            target_component_ids: set[str] = set()
+            if run.workflow_detail is not None:
+                try:
+                    graph = json.loads(run.workflow_detail.workflow_json)
+                    synth_nodes = [
+                        node for node in graph.get("nodes", [])
+                        if node.get("node_id", "").startswith("synth")
+                        and node.get("status") == "completed"
+                    ]
+                    if synth_nodes:
+                        target_component_ids.add(str(synth_nodes[-1].get("component_id")))
+                except (json.JSONDecodeError, TypeError, AttributeError):
+                    target_component_ids = set()
 
+            if not target_component_ids:
+                completed_model_runs = [
+                    ex for ex in run.executions
+                    if ex.component_category == "model"
+                    and ex.component_id.startswith("model.")
+                ]
+                if completed_model_runs:
+                    target_component_ids.add(completed_model_runs[-1].component_id)
+
+            for target_component_id in target_component_ids:
                 stat = session.execute(
                     select(RoutingFeedbackStat).where(
                         RoutingFeedbackStat.capability_key == cap_key,
-                        RoutingFeedbackStat.component_id == ex.component_id,
+                        RoutingFeedbackStat.component_id == target_component_id,
                     )
                 ).scalar_one_or_none()
 
                 if stat is None:
                     stat = RoutingFeedbackStat(
                         capability_key=cap_key,
-                        component_id=ex.component_id,
+                        component_id=target_component_id,
                         sample_count=0,
                         verified_correct_count=0,
                         failure_count=0,
@@ -82,10 +99,16 @@ class RoutingOptimizer:
                     stat.escalation_count += sum(
                         1 for ev in run.verification_events if ev.event_type == "escalation"
                     )
-                stat.total_latency_ms += ex.latency_ms
-                stat.total_tokens += ex.provider_total_tokens or 0
+                matching_executions = [
+                    ex for ex in run.executions
+                    if ex.component_id == target_component_id
+                ]
+                if matching_executions:
+                    latest = matching_executions[-1]
+                    stat.total_latency_ms += latest.latency_ms
+                    stat.total_tokens += latest.provider_total_tokens or 0
                 stat.updated_at = now
-                updated_keys.append(f"{cap_key}:{ex.component_id}")
+                updated_keys.append(f"{cap_key}:{target_component_id}")
 
             return feedback.id, updated_keys
 

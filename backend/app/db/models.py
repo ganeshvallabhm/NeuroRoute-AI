@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
@@ -100,6 +100,9 @@ class InferenceFeedback(Base):
     """Explicit user/evaluator correctness feedback linked to an InferenceRun."""
 
     __tablename__ = "inference_feedback"
+    __table_args__ = (
+        UniqueConstraint("run_id", name="uq_inference_feedback_run_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid_hex)
     run_id: Mapped[str] = mapped_column(

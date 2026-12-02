@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import json
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_orchestrator, get_routing_optimizer, get_session_factory
 from app.db.models import WorkflowRunDetail
@@ -71,6 +72,11 @@ async def submit_feedback(
         )
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except IntegrityError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Feedback already submitted for run '{payload.run_id}'.",
+        ) from exc
 
     return FeedbackResponse(
         feedback_id=fb_id,

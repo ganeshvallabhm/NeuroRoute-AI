@@ -52,3 +52,9 @@ desktop.ini
 .idea/
 *.swp
 *.swo
+
+# Review Package
+REVIEW_PACKAGE/
+REVIEW_PACKAGE.zip
+NEUROROUTE_CLAUDE_REVIEW.md
+CLAUDE_TECHNICAL_REVIEW.md

@@ -43,6 +43,14 @@ Target Hackathon Submission Deadline: **December 6, 2026**
   - Build Historical Analytics View: Recharts comparing adaptive routing distribution, latency trends, token usage, and escalation rates.
 - **Exit Gate**: Interactive UI connected to live FastAPI Phase 1–2 endpoints; Vitest component tests pass.
 
+### Phase 3 Correctness Pass (Completed 2026-12-02)
+- Added reason-coded stopping and explicit assurance states.
+- Hardened DAG references, edges, timeout/deadline handling, and cancellation telemetry.
+- Added stale-verifier protection, complete numeric comparison, safe arithmetic extraction, and JSON-only syntax validation.
+- Added feedback deduplication, final-answer attribution, and SQLite safe migration.
+- Redacted image base64 from persisted/public workflow metadata.
+- Verification: 54 backend tests, 3 frontend tests, and production build passed.
+
 ## Phase 4: Benchmark Suite vs Fixed Pipelines, QA & Submission Readiness
 - **Objectives**:
   - Build reproducible benchmark suite comparing NeuroRoute Adaptive DAG vs Fixed Lightweight and Fixed Advanced baselines across diverse task suites (trivial, math, RAG, vision, compound reasoning).

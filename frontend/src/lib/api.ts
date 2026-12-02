@@ -185,6 +185,9 @@ export interface InferResponseDTO {
   };
   workflow_graph: WorkflowGraphDTO;
   final_answer: string | null;
+  final_answer_node_id: string | null;
+  assurance_state: "verified" | "unverified" | "insufficient_evidence" | "failed" | "unknown";
+  partial_results: Record<string, unknown>;
   evidence_citations: EvidenceCitationDTO[];
   verification_results: VerificationCheckDTO[];
   confidence: ConfidenceReportDTO;
@@ -198,6 +201,7 @@ export interface InferResponseDTO {
   total_tokens: number | null;
   cost_status: string;
   termination_reason: string;
+  termination_reason_code: string;
   warnings: string[];
 }
 

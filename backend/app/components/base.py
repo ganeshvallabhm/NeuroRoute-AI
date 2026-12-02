@@ -100,9 +100,15 @@ class BaseComponent(ABC):
     async def _run(self, parsed_input: BaseModel) -> tuple[BaseModel, dict[str, Any]]:
         """Execute validated input and return (output_model, extra_telemetry_dict)."""
 
-    async def execute(self, raw_input: dict[str, Any] | BaseModel) -> ComponentExecutionResult:
+    async def execute(
+        self,
+        raw_input: dict[str, Any] | BaseModel,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> ComponentExecutionResult:
         """Validate input, enforce timeout, measure monotonic latency, and capture errors."""
         start = time.monotonic()
+        effective_timeout = max(0.001, min(timeout_seconds or self.timeout_seconds, 120.0))
         try:
             parsed = (
                 raw_input
@@ -124,7 +130,7 @@ class BaseComponent(ABC):
         try:
             output_model, extra = await asyncio.wait_for(
                 self._run(parsed),
-                timeout=self.timeout_seconds,
+                timeout=effective_timeout,
             )
             elapsed = round((time.monotonic() - start) * 1000.0, 2)
             return ComponentExecutionResult(
@@ -159,4 +165,26 @@ class BaseComponent(ABC):
                 is_model_call=self.uses_llm,
                 error_category=exc.error_category,
                 error_message=exc.message[:300],
+            )
+        except asyncio.CancelledError:
+            elapsed = round((time.monotonic() - start) * 1000.0, 2)
+            return ComponentExecutionResult(
+                component_id=self.component_id,
+                category=self.category,
+                status="error",
+                latency_ms=elapsed,
+                is_model_call=self.uses_llm,
+                error_category="cancelled",
+                error_message="Component execution was cancelled.",
+            )
+        except Exception as exc:
+            elapsed = round((time.monotonic() - start) * 1000.0, 2)
+            return ComponentExecutionResult(
+                component_id=self.component_id,
+                category=self.category,
+                status="error",
+                latency_ms=elapsed,
+                is_model_call=self.uses_llm,
+                error_category="unexpected_error",
+                error_message=f"Unexpected component failure: {type(exc).__name__}"[:300],
             )

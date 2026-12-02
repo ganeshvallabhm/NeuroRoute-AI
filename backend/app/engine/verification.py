@@ -2,6 +2,7 @@
 
 import json
 import re
+import math
 from typing import Any
 
 from app.engine.estimator import ComplexityAnalysisOutput
@@ -24,6 +25,8 @@ def run_task_verifications(
     analysis: ComplexityAnalysisOutput,
     outputs: dict[str, dict[str, Any]],
     final_answer: str | None,
+    answer_candidate_id: str | None = None,
+    graph_revision: int = 0,
 ) -> tuple[list[VerificationCheckResult], list[EvidenceCitation], list[str]]:
     """Evaluate observable verification signals and extract valid citations."""
     checks: list[VerificationCheckResult] = []
@@ -56,18 +59,48 @@ def run_task_verifications(
                 )
             )
         else:
-            matched = expected_str in final_answer
+            def _numbers(text: str) -> list[float]:
+                values: list[float] = []
+                for token in re.findall(
+                    r"(?<![\w])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w])",
+                    text,
+                ):
+                    normalized = token.replace(",", "")
+                    try:
+                        value = float(normalized)
+                        if math.isfinite(value):
+                            values.append(value)
+                    except ValueError:
+                        continue
+                return values
+
+            expected = float(calc_out["result"]) if "result" in calc_out else None
+            answer_numbers = _numbers(final_answer)
+            matched = (
+                expected is not None
+                and any(
+                    math.isclose(
+                        value,
+                        expected,
+                        rel_tol=1e-9,
+                        abs_tol=1e-9,
+                    )
+                    for value in answer_numbers
+                )
+            )
             checks.append(
                 VerificationCheckResult(
                     check_name="arithmetic_answer_consistency",
                     check_type="deterministic",
                     passed=matched,
                     details=(
-                        f"Final answer includes deterministic calculator result {expected_str}."
+                        f"Final answer contains a complete numeric value equal to {expected_str}."
                         if matched
-                        else f"Final answer does not contain deterministic calculator result {expected_str}."
+                        else f"Final answer does not contain a complete numeric value equal to {expected_str}."
                     ),
                     is_independent=True,
+                    answer_candidate_id=answer_candidate_id,
+                    graph_revision=graph_revision,
                 )
             )
 
@@ -117,7 +150,11 @@ def run_task_verifications(
             )
 
     # 3. Structured JSON output check
-    if analysis.structured_output_requested and final_answer is not None:
+    if (
+        analysis.structured_output_requested
+        and getattr(analysis, "structured_output_format", "text") == "json"
+        and final_answer is not None
+    ):
         candidate = _extract_json_candidate(final_answer)
         try:
             json.loads(candidate)
@@ -161,15 +198,30 @@ def run_task_verifications(
 
     # 5. Heuristic model verifier pass
     ver_outputs = [v for k, v in outputs.items() if k.startswith("verify") and "verdict_text" in v]
+    if final_answer is not None:
+        ver_outputs = [
+            v for v in ver_outputs
+            if v.get("candidate_answer") is None or v.get("candidate_answer") == final_answer
+        ]
     if ver_outputs:
         ver_out = ver_outputs[-1]
+        verdict_text = str(ver_out.get("verdict_text") or "").strip()
+        normalized_verdict = verdict_text.upper()
+        if re.search(r"^\s*(PASS|VERIFIED|CORRECT)\b", normalized_verdict):
+            parsed_verdict: bool | None = True
+        elif re.search(r"^\s*(FAIL|REJECT|INCORRECT)\b", normalized_verdict):
+            parsed_verdict = False
+        else:
+            parsed_verdict = None
         checks.append(
             VerificationCheckResult(
                 check_name="model_verifier_pass",
                 check_type="heuristic_model",
-                passed=ver_out.get("verified_flag"),
+                passed=parsed_verdict,
                 details=(
-                    f"Heuristic verifier ({ver_out.get('model_id')}): {ver_out.get('verdict_text', '')[:200]} "
+                    f"Heuristic verifier ({ver_out.get('model_id')}): "
+                    f"{'explicit PASS' if parsed_verdict is True else ('explicit FAIL' if parsed_verdict is False else 'malformed or missing verdict')} "
+                    f"{verdict_text[:200]} "
                     "(model agreement is heuristic, not proof of correctness)."
                 ),
                 is_independent=False,

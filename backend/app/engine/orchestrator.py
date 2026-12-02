@@ -16,6 +16,7 @@ from app.engine.dag import WorkflowPlanner
 from app.engine.estimator import ComplexityAnalysisInput, analyze_request_complexity
 from app.engine.executor import AsyncDAGExecutor, DAGExecutionState
 from app.engine.optimizer import RoutingOptimizer
+from app.engine.stopping import determine_assurance_state, should_correct
 from app.engine.verification import run_task_verifications
 from app.schemas.infer import (
     EscalationEventDTO,
@@ -30,16 +31,41 @@ from app.services.telemetry import TelemetryService
 from app.tools.ingestion import DocumentIngestionService
 
 
-def _extract_final_answer(outputs: dict[str, dict[str, Any]]) -> str | None:
+def _extract_final_answer(
+    outputs: dict[str, dict[str, Any]],
+    graph: WorkflowGraph | None = None,
+) -> str | None:
+    synth_keys = [key for key in outputs if key.startswith("synth") and "content" in outputs[key]]
+    if synth_keys:
+        key = synth_keys[-1]
+        return str(outputs[key]["content"])
     for key in reversed(list(outputs.keys())):
         out = outputs[key]
-        if key.startswith("synth") and "content" in out:
-            return str(out["content"])
-        if key.startswith("vision") and "response" in out:
+        if (
+            key.startswith("vision")
+            and "response" in out
+            and not any(k.startswith("retrieve") or k.startswith("calc") for k in outputs)
+        ):
             return str(out["response"])
-        if key.startswith("calc") and "formatted_result" in out:
+        if (
+            key.startswith("calc")
+            and "formatted_result" in out
+            and not any(k.startswith("retrieve") or k.startswith("vision") for k in outputs)
+        ):
+            if graph is not None and any(n.node_id.startswith("synth") for n in graph.nodes):
+                return None
             return str(out["formatted_result"])
     return None
+
+
+def _redact_workflow_images(graph: WorkflowGraph) -> WorkflowGraph:
+    public_graph = graph.model_copy(deep=True)
+    for node in public_graph.nodes:
+        if "image_base64" in node.input_params:
+            node.input_params["image_base64"] = "[REDACTED]"
+        if "image_base64" in node.resource_constraints:
+            node.resource_constraints["image_base64"] = "[REDACTED]"
+    return public_graph
 
 
 class AdaptiveInferenceOrchestrator:
@@ -106,11 +132,15 @@ class AdaptiveInferenceOrchestrator:
             budget=budget,
         )
 
-        final_answer = _extract_final_answer(state.outputs)
+        final_answer = _extract_final_answer(state.outputs, graph)
         verifications, citations, missing_evidence = run_task_verifications(
             analysis=analysis,
             outputs=state.outputs,
             final_answer=final_answer,
+            answer_candidate_id=(
+                next((k for k in state.outputs if k.startswith("synth")), None)
+            ),
+            graph_revision=graph.revision,
         )
         confidence = estimate_confidence(
             nodes=graph.nodes,
@@ -118,13 +148,37 @@ class AdaptiveInferenceOrchestrator:
             final_answer=final_answer,
             missing_evidence=missing_evidence,
         )
+        assurance_state = determine_assurance_state(
+            final_answer=final_answer,
+            verifications=verifications,
+            missing_evidence=missing_evidence,
+        )
+        assurance_state = determine_assurance_state(
+            final_answer=final_answer,
+            verifications=verifications,
+            missing_evidence=missing_evidence,
+        )
+        stopping_reason_code = "answer_accepted"
 
         # 4. Bounded Automatic Escalation Loop
         escalation_events: list[EscalationEventDTO] = []
         while True:
-            failed_verification = any(v.passed is False for v in verifications)
-            low_confidence = confidence.level in {"low", "insufficient"}
-            if not (failed_verification or low_confidence):
+            quota_or_transient_halt = any(
+                "rate limit" in warning.lower()
+                or "quota" in warning.lower()
+                or "429" in warning
+                for warning in state.warnings
+            )
+            if quota_or_transient_halt:
+                stopping_reason_code = "provider_quota_or_transient_failure"
+                break
+            needs_correction, stopping_reason_code = should_correct(
+                analysis=analysis,
+                verifications=verifications,
+                missing_evidence=missing_evidence,
+                final_answer=final_answer,
+            )
+            if not needs_correction:
                 break
             if state.termination_reason == "budget_exhausted":
                 break
@@ -245,11 +299,15 @@ class AdaptiveInferenceOrchestrator:
                 state=state,
             )
 
-            final_answer = _extract_final_answer(state.outputs) or final_answer
+            final_answer = _extract_final_answer(state.outputs, graph) or final_answer
             verifications, citations, missing_evidence = run_task_verifications(
                 analysis=analysis,
                 outputs=state.outputs,
                 final_answer=final_answer,
+                answer_candidate_id=(
+                    next((k for k in reversed(list(state.outputs)) if k.startswith("synth")), None)
+                ),
+                graph_revision=graph.revision,
             )
             confidence = estimate_confidence(
                 nodes=graph.nodes,
@@ -276,9 +334,11 @@ class AdaptiveInferenceOrchestrator:
         if state.termination_reason == "budget_exhausted":
             exec_status: ExecutionStatus = "budget_exhausted"
             term_reason = "Terminated cleanly due to computational budget limit."
+            stopping_reason_code = "budget_exhausted"
         elif missing_evidence and (final_answer is None or confidence.level == "insufficient"):
             exec_status = "insufficient_evidence"
             term_reason = "Insufficient supporting evidence in indexed documents."
+            stopping_reason_code = "missing_required_evidence"
             if final_answer is None:
                 final_answer = (
                     "Insufficient evidence found in the provided documents to answer reliably."
@@ -286,16 +346,19 @@ class AdaptiveInferenceOrchestrator:
         elif final_answer is None:
             exec_status = "failed"
             term_reason = "All synthesis/tool paths failed or were cancelled."
+            stopping_reason_code = "missing_final_answer"
         elif any(n.status == "failed" for n in graph.nodes):
             exec_status = "partial"
             term_reason = "Completed with partial node failures."
+            stopping_reason_code = "partial_node_failure"
         else:
             exec_status = "completed"
-            term_reason = (
-                "Completed after bounded escalation."
-                if escalation_events
-                else "Completed within initial workflow and budget."
-            )
+            if escalation_events:
+                term_reason = "Completed after bounded escalation."
+                stopping_reason_code = "correction_succeeded"
+            else:
+                term_reason = "Completed within initial workflow and budget."
+                stopping_reason_code = stopping_reason_code or "answer_accepted"
 
         # 6. Persist Run + Workflow Details + Verification/Escalation Events in SQLite
         run_id = self._telemetry.record_run(
@@ -309,13 +372,26 @@ class AdaptiveInferenceOrchestrator:
         )
 
         budget_summary = budget.summary()
+        public_graph = _redact_workflow_images(graph)
+        public_revisions = [_redact_workflow_images(r) for r in revisions]
+        partial_results: dict[str, Any] = {}
+        for node_id, output in state.outputs.items():
+            if node_id.startswith("calc") and "formatted_result" in output:
+                partial_results["calculator"] = {
+                    "expression": output.get("expression"),
+                    "formatted_result": output.get("formatted_result"),
+                }
+            if node_id.startswith("vision") and "response" in output:
+                partial_results["vision"] = {"response": output.get("response")}
+            if node_id.startswith("retrieve") and "hits" in output:
+                partial_results["retrieved_hits"] = output.get("hits") or []
         with session_scope(self._session_factory) as session:
             session.add(
                 WorkflowRunDetail(
                     run_id=run_id,
                     optimization_preference=request.optimization_preference,
-                    workflow_json=graph.model_dump_json(),
-                    revisions_json=json.dumps([r.model_dump(mode="json") for r in revisions]),
+                    workflow_json=public_graph.model_dump_json(),
+                    revisions_json=json.dumps([r.model_dump(mode="json") for r in public_revisions]),
                     confidence_json=confidence.model_dump_json(),
                     budget_json=budget_summary.model_dump_json(),
                     termination_reason=term_reason,
@@ -345,12 +421,36 @@ class AdaptiveInferenceOrchestrator:
                 )
 
         run_row = self._telemetry.get_run_detail(run_id)
+        final_answer_node_id = next(
+            (
+                node.node_id
+                for node in reversed(graph.nodes)
+                if node.status == "completed"
+                and (
+                    node.node_id.startswith("synth")
+                    or node.node_id.startswith("vision")
+                    or (
+                        node.node_id.startswith("calc")
+                        and not any(n.node_id.startswith(("synth", "vision", "retrieve")) for n in graph.nodes)
+                    )
+                )
+            ),
+            None,
+        )
+        assurance_state = determine_assurance_state(
+            final_answer=final_answer,
+            verifications=verifications,
+            missing_evidence=missing_evidence,
+        )
         return InferResponse(
             run_id=run_id,
             request_analysis=analysis,
-            workflow_graph=graph,
-            graph_revisions=revisions,
+            workflow_graph=public_graph,
+            graph_revisions=public_revisions,
             final_answer=final_answer,
+            final_answer_node_id=final_answer_node_id,
+            assurance_state=assurance_state,
+            partial_results=partial_results,
             evidence_citations=citations,
             verification_results=verifications,
             confidence=confidence,
@@ -369,6 +469,7 @@ class AdaptiveInferenceOrchestrator:
             ),
             budget_usage=budget_summary,
             termination_reason=term_reason,
+            termination_reason_code=stopping_reason_code,
             warnings=state.warnings,
             limitations=list(dict.fromkeys(analysis.known_limitations + confidence.known_limitations)),
         )

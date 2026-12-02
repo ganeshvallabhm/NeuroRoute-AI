@@ -9,7 +9,7 @@ NeuroRoute AI is an adaptive inference infrastructure platform that dynamically 
 
 ## Current Status
 
-**Phase 2 (Adaptive DAG Inference, Verification, Bounded Escalation, Optimizer & Playground)** is complete and verified:
+**Phase 3 correctness and reliability pass** is complete and verified in addition to the Phase 2 adaptive inference implementation:
 - **Adaptive Inference**: `POST /api/v1/infer` dynamically plans, validates (Kahn's topological sort), and executes computational DAGs asynchronously with `BudgetController` reservations, task-specific verification, heuristic confidence, bounded escalation, and `RoutingOptimizer` feedback (`/api/v1/feedback`, `/api/v1/routing/policy`).
 - **Minimal Frontend Playground**: Live React playground at `http://127.0.0.1:5173/` supporting query input, optimization preferences, document/image uploads, workflow node inspection, and feedback.
 - **Manual Demo Guide**: See [docs/PHASE2_DEMO_GUIDE.md](./docs/PHASE2_DEMO_GUIDE.md).
@@ -26,6 +26,15 @@ NeuroRoute AI is an adaptive inference infrastructure platform that dynamically 
 - **Preserved Phase 0 Endpoints**: `/health`, `/api/v1/health`, `/api/v1/models/status`, `/api/v1/models/test-connectivity`, plus minimal React + TypeScript connectivity console.
 
 See [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) for full details and Phase 2 roadmap.
+
+### Assurance and stopping semantics
+- `verified`: a deterministic arithmetic or other independent required check established the answer.
+- `unverified`: a response was produced, but correctness was not independently established.
+- `insufficient_evidence`: required document or image evidence is missing.
+- `failed`: execution or required verification failed.
+- Low-risk factual answers stop after one successful lightweight model call unless verification is explicitly required.
+
+No adaptive performance benchmark has been executed. This repository reports routing behavior and tests honestly without claiming measured accuracy improvements.
 
 ---
 
@@ -63,7 +72,7 @@ Open `http://127.0.0.1:5173/` in your browser.
 ### 4. Run Automated Tests
 
 ```powershell
-# Backend tests (39 tests)
+# Backend tests (54 tests)
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 

@@ -1,6 +1,7 @@
 """Asynchronous DAG execution engine with dependency handling and budget enforcement."""
 
 import asyncio
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -10,6 +11,16 @@ from app.engine.budget import BudgetController, BudgetExceededError
 from app.engine.dag import validate_workflow_graph
 from app.schemas.infer import WorkflowGraph, WorkflowNodeSpec
 from app.services.telemetry import ComponentTelemetryInput
+
+
+def _sanitize_error(error: str | None, fallback: str) -> str:
+    if not error:
+        return fallback
+    sanitized = " ".join(error.split())
+    return sanitized[:300]
+
+
+_INTERNAL_OUTPUT_REF_RE = re.compile(r"^\$([A-Za-z_][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
 
 
 @dataclass
@@ -31,8 +42,11 @@ def _compose_model_prompt(
     """Assemble grounded prompt for synthesis or verifier nodes from upstream outputs."""
     params = dict(node.input_params)
     for k, v in list(params.items()):
-        if isinstance(v, str) and v.startswith("$"):
-            ref_node, _, ref_field = v[1:].partition(".")
+        if isinstance(v, str):
+            match = _INTERNAL_OUTPUT_REF_RE.match(v)
+            if match is None:
+                continue
+            ref_node, ref_field = match.groups()
             upstream = outputs.get(ref_node, {})
             params[k] = upstream.get(ref_field, "")
 
@@ -111,6 +125,22 @@ class AsyncDAGExecutor:
                     node.status = "skipped"
                     node.error_message = "Skipped because upstream dependency did not complete."
                     progressed = True
+                    continue
+                missing_retrieval = any(
+                    dep_id.startswith("retrieve")
+                    and not (
+                        exec_state.outputs.get(dep_id, {}).get("hits")
+                        or exec_state.outputs.get(dep_id, {}).get("relevant_chunks")
+                    )
+                    for dep_id in node.dependencies
+                )
+                if missing_retrieval and node.component_id.startswith("model.") and node.component_id != "model.vision":
+                    node.status = "skipped"
+                    node.error_message = "Skipped synthesis because required retrieval evidence is missing."
+                    exec_state.warnings.append(
+                        "Required document evidence was absent; model synthesis was not invoked."
+                    )
+                    progressed = True
 
             ready = [
                 n
@@ -143,7 +173,51 @@ class AsyncDAGExecutor:
 
                 node.status = "running"
                 effective_params = _compose_model_prompt(base_query, node, exec_state.outputs)
-                result = await component.execute(effective_params)
+                remaining_seconds = budget.remaining_seconds()
+                effective_timeout = min(node.timeout_seconds, remaining_seconds)
+                if effective_timeout <= 0:
+                    node.status = "cancelled"
+                    node.error_message = "Execution duration budget exhausted."
+                    exec_state.termination_reason = "budget_exceeded"
+                    return
+                try:
+                    result = await asyncio.wait_for(
+                        component.execute(
+                            effective_params,
+                            timeout_seconds=effective_timeout,
+                        ),
+                        timeout=effective_timeout,
+                    )
+                except asyncio.TimeoutError:
+                    result = ComponentExecutionResult(
+                        component_id=node.component_id,
+                        category=component.category,
+                        status="timeout",
+                        latency_ms=round(effective_timeout * 1000.0, 2),
+                        is_model_call=component.uses_llm,
+                        error_category="timeout",
+                        error_message=_sanitize_error(
+                            None,
+                            f"Node {node.node_id} exceeded its per-node or remaining global deadline.",
+                        ),
+                    )
+                except asyncio.CancelledError:
+                    node.status = "cancelled"
+                    node.error_message = "Node cancelled while sibling execution was being resolved."
+                    raise
+                except Exception as exc:
+                    result = ComponentExecutionResult(
+                        component_id=node.component_id,
+                        category=component.category,
+                        status="error",
+                        latency_ms=0.0,
+                        is_model_call=component.uses_llm,
+                        error_category="unexpected_error",
+                        error_message=_sanitize_error(
+                            f"Unexpected component failure: {type(exc).__name__}",
+                            "Unexpected component failure.",
+                        ),
+                    )
                 node.latency_ms = result.latency_ms
                 exec_state.results[node.node_id] = result
 

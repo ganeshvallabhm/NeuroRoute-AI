@@ -161,3 +161,36 @@ def test_historical_feedback_routing_optimizer_shifts_preference() -> None:
     assert policy_resp.status_code == 200
     assert policy_resp.json()["min_sample_threshold"] == 5
     assert len(policy_resp.json()["stats"]) >= 2
+
+
+def test_simple_factual_unverified_single_call_and_duplicate_feedback() -> None:
+    call_count = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Paris"}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 8, "candidatesTokenCount": 1, "totalTokenCount": 9},
+            },
+        )
+
+    app = create_app(settings=_gemini_settings(), transport=httpx.MockTransport(handler))
+    client = TestClient(app)
+    result = client.post(
+        "/api/v1/infer",
+        json={"query": "What is the capital of France?", "optimization_preference": "balanced"},
+    )
+    assert result.status_code == 200
+    body = result.json()
+    assert call_count == 1
+    assert body["model_calls"] == 1
+    assert body["escalation_events"] == []
+    assert body["assurance_state"] == "unverified"
+
+    first = client.post("/api/v1/feedback", json={"run_id": body["run_id"], "is_correct": True})
+    duplicate = client.post("/api/v1/feedback", json={"run_id": body["run_id"], "is_correct": False})
+    assert first.status_code == 200
+    assert duplicate.status_code == 409

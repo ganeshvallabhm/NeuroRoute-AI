@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from app.components.base import BaseComponent
+from app.tools.calculator import CalculatorValidationError, evaluate_expression
 
 ComplexityBand = Literal[
     "trivial_lookup",
@@ -16,10 +17,6 @@ ComplexityBand = Literal[
     "deep_multimodal_synthesis",
 ]
 
-_ARITHMETIC_EXPR_RE = re.compile(
-    r"(?:\b(?:sqrt|pow|abs|round|min|max|floor|ceil|log|log10|exp)\s*\([^)]+\))"
-    r"|(?:\(?\s*-?\d+(?:\.\d+)?\s*(?:[+\-*/%]|\*\*|//)\s*-?\d+(?:\.\d+)?(?:\s*(?:[+\-*/%]|\*\*|//)\s*-?\d+(?:\.\d+)?)*\s*\)?)"
-)
 _MATH_KEYWORDS = frozenset(
     {
         "calculate",
@@ -123,6 +120,79 @@ _VERIFICATION_KEYWORDS = frozenset(
 _AMBIGUOUS_PRONOUNS = frozenset({"it", "this", "that", "they", "them", "these", "those"})
 
 
+def _normalize_math_candidate(candidate: str) -> str:
+    return re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))", "", candidate.strip())
+
+
+def _safe_extract_math_expression(text: str) -> str | None:
+    """Extract one complete arithmetic expression without treating dates or identifiers as math."""
+    stripped = text.strip()
+    if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", stripped):
+        return None
+    if re.search(r"\b\d{7,}\b", stripped) and "*" not in stripped and "+" not in stripped:
+        return None
+    if re.search(r"(?:\b\d{3}-\d{3}-\d{4}\b|\b\d{10,}\b)", stripped):
+        return None
+
+    lower = stripped.lower()
+    candidate = re.sub(
+        r"^(?:calculate|compute|evaluate|find|what\s+is|solve)\s*:?\s*",
+        "",
+        lower,
+        flags=re.IGNORECASE,
+    ).strip()
+    candidate = candidate.rstrip("?. ").strip()
+    candidate = _normalize_math_candidate(candidate)
+
+    if candidate:
+        try:
+            evaluate_expression(candidate)
+            return candidate
+        except CalculatorValidationError:
+            pass
+
+    function_match = re.search(
+        r"\b(?:sqrt|pow|abs|round|min|max|floor|ceil|log|log10|exp)\s*\([^()\n]+\)",
+        stripped,
+        flags=re.IGNORECASE,
+    )
+    if function_match:
+        candidate = _normalize_math_candidate(function_match.group(0))
+        try:
+            evaluate_expression(candidate)
+            return candidate
+        except CalculatorValidationError:
+            return None
+
+    balanced_match = re.search(
+        r"\([^()\n]*(?:[+\-*/%]|\*\*|//)[^()\n]*\)"
+        r"(?:\s*(?:\*\*|//|[+\-*/%])\s*-?\d[\d,]*(?:\.\d+)?)?",
+        stripped,
+    )
+    if balanced_match:
+        candidate = _normalize_math_candidate(balanced_match.group(0))
+        try:
+            evaluate_expression(candidate)
+            return candidate
+        except CalculatorValidationError:
+            pass
+
+    numeric_match = re.search(
+        r"-?\d[\d,]*(?:\.\d+(?:e[+-]?\d+)?)?"
+        r"(?:\s*(?:\*\*|//|[+\-*/%])\s*-?\d[\d,]*(?:\.\d+(?:e[+-]?\d+)?)?)+",
+        stripped,
+        flags=re.IGNORECASE,
+    )
+    if numeric_match:
+        candidate = _normalize_math_candidate(numeric_match.group(0))
+        try:
+            evaluate_expression(candidate)
+            return candidate
+        except CalculatorValidationError:
+            return None
+    return None
+
+
 class DecisionFactor(BaseModel):
     """Single explainable heuristic rule contribution."""
 
@@ -158,6 +228,15 @@ class ComplexityAnalysisOutput(BaseModel):
     verification_reasons: list[str]
     ambiguity_detected: bool
     structured_output_requested: bool
+    structured_output_format: Literal[
+        "text",
+        "json",
+        "yaml",
+        "csv",
+        "table",
+        "bullets",
+        "numbered_list",
+    ] = "text"
     available_document_count: int
     decision_factors: list[DecisionFactor]
     known_limitations: list[str]
@@ -209,8 +288,7 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
     )
 
     # 2. Mathematical intent & candidate expression extraction
-    expr_match = _ARITHMETIC_EXPR_RE.search(text)
-    extracted_expr = expr_match.group(0).strip() if expr_match else None
+    extracted_expr = _safe_extract_math_expression(text)
     math_hits = _contains_any_phrase(lower, _MATH_KEYWORDS)
     math_needed = bool(extracted_expr or math_hits)
     math_weight = 0.16 if extracted_expr else (0.12 if math_hits else 0.0)
@@ -234,6 +312,11 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
 
     # 3. Document-grounding intent & available uploaded documents
     doc_hits = _contains_any_phrase(lower, _DOC_KEYWORDS)
+    # "source" and "policy" are ordinary words unless they accompany explicit grounding intent.
+    doc_hits = [hit for hit in doc_hits if hit not in {"source", "policy"} or re.search(
+        r"\b(?:according to|based on|from|in)\s+(?:the\s+)?(?:uploaded\s+)?(?:source|policy)\b",
+        lower,
+    ) is not None]
     has_explicit_doc_ids = bool(parsed.document_ids)
     docs_available = parsed.available_document_count > 0 or has_explicit_doc_ids
     doc_needed = has_explicit_doc_ids or bool(doc_hits)
@@ -277,6 +360,22 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
 
     # 5. Structured output formatting
     struct_hits = _contains_any_phrase(lower, _STRUCTURED_KEYWORDS)
+    if re.search(r"\bjson\b", lower):
+        structured_output_format: Literal[
+            "text", "json", "yaml", "csv", "table", "bullets", "numbered_list"
+        ] = "json"
+    elif re.search(r"\byaml\b", lower):
+        structured_output_format = "yaml"
+    elif re.search(r"\bcsv\b", lower):
+        structured_output_format = "csv"
+    elif re.search(r"\b(?:markdown\s+)?table\b", lower):
+        structured_output_format = "table"
+    elif re.search(r"\bbullets?|bullet\s+list\b", lower):
+        structured_output_format = "bullets"
+    elif re.search(r"\bnumbered\s+list\b", lower):
+        structured_output_format = "numbered_list"
+    else:
+        structured_output_format = "text"
     structured_requested = (
         bool(parsed.require_structured_output)
         if parsed.require_structured_output is not None
@@ -457,6 +556,7 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
         verification_reasons=verification_reasons,
         ambiguity_detected=ambiguity_detected,
         structured_output_requested=structured_requested,
+        structured_output_format=structured_output_format,
         available_document_count=parsed.available_document_count,
         decision_factors=factors,
         known_limitations=[

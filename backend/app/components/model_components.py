@@ -55,6 +55,7 @@ class VerifierOutput(BaseModel):
     provider: str
     model_id: str
     verdict_text: str
+    candidate_answer: str
     verified_flag: bool | None = None
     latency_ms: float
     usage: TokenUsage
@@ -210,6 +211,7 @@ class VerifierModelComponent(BaseComponent):
             provider=response.provider,
             model_id=response.model_id,
             verdict_text=response.content,
+            candidate_answer=parsed_input.candidate_answer,
             verified_flag=verified_flag,
             latency_ms=response.latency_ms,
             usage=response.usage,

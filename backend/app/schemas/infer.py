@@ -16,6 +16,13 @@ ExecutionStatus = Literal[
     "budget_exhausted",
     "insufficient_evidence",
 ]
+AssuranceState = Literal[
+    "verified",
+    "unverified",
+    "insufficient_evidence",
+    "failed",
+    "unknown",
+]
 
 
 class InferRequest(BaseModel):
@@ -92,6 +99,8 @@ class VerificationCheckResult(BaseModel):
     passed: bool | None
     details: str
     is_independent: bool = True
+    answer_candidate_id: str | None = None
+    graph_revision: int | None = None
 
 
 class ConfidenceSignal(BaseModel):
@@ -150,6 +159,9 @@ class InferResponse(BaseModel):
     workflow_graph: WorkflowGraph
     graph_revisions: list[WorkflowGraph] = Field(default_factory=list)
     final_answer: str | None
+    final_answer_node_id: str | None = None
+    assurance_state: AssuranceState = "unknown"
+    partial_results: dict[str, Any] = Field(default_factory=dict)
     evidence_citations: list[EvidenceCitation] = Field(default_factory=list)
     verification_results: list[VerificationCheckResult] = Field(default_factory=list)
     confidence: ConfidenceReport
@@ -166,6 +178,7 @@ class InferResponse(BaseModel):
     estimated_equivalent_cost_usd: float | None = None
     budget_usage: BudgetUsageSummary
     termination_reason: str
+    termination_reason_code: str = "completed_initial_workflow"
     warnings: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
 

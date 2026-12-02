@@ -10,6 +10,7 @@ from app.engine.budget import BudgetController, BudgetExceededError
 from app.engine.dag import DAGValidationError, WorkflowPlanner, validate_workflow_graph
 from app.engine.estimator import ComplexityAnalysisInput, analyze_request_complexity
 from app.engine.executor import AsyncDAGExecutor
+from app.engine.verification import run_task_verifications
 from app.main import create_app
 from app.schemas.infer import InferRequest, WorkflowEdge, WorkflowGraph, WorkflowNodeSpec
 
@@ -145,3 +146,43 @@ async def test_executor_dependency_skip_and_concurrent_budget_reservation() -> N
 
     results = await asyncio.gather(_try_reserve(), _try_reserve(), _try_reserve())
     assert sum(1 for r in results if r) == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("(2+3)*4", "(2+3)*4"),
+        ("12*(3+4)", "12*(3+4)"),
+        ("sqrt(16)+2", "sqrt(16)+2"),
+        ("1,000*3", "1000*3"),
+    ],
+)
+def test_phase3_arithmetic_expression_extraction(query: str, expected: str) -> None:
+    analysis = analyze_request_complexity(ComplexityAnalysisInput(query=query))
+    assert analysis.extracted_math_expression is not None
+    assert analysis.extracted_math_expression.replace(",", "") == expected
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("The result is 8,892.", True),
+        ("The result is 18892.", False),
+        ("The result is 8892.5.", False),
+    ],
+)
+def test_phase3_complete_numeric_verification(answer: str, expected: bool) -> None:
+    analysis = analyze_request_complexity(ComplexityAnalysisInput(query="Calculate 247 * 36"))
+    checks, _, _ = run_task_verifications(
+        analysis=analysis,
+        outputs={
+            "calc_1": {
+                "expression": "247 * 36",
+                "formatted_result": "8892",
+                "result": 8892,
+            }
+        },
+        final_answer=answer,
+    )
+    arithmetic = next(c for c in checks if "arithmetic" in c.check_name)
+    assert arithmetic.passed is expected

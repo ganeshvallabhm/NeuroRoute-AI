@@ -1,5 +1,16 @@
 # ARCHITECTURE.md — NeuroRoute AI System Architecture
 
+## Phase 3 Reliability Corrections
+
+- Confidence estimation is separate from reason-coded stopping decisions.
+- Assurance states are exposed as `verified`, `unverified`, `insufficient_evidence`, `failed`, or `unknown`.
+- DAG validation requires dependency edges, known output fields, bounded nodes/depth, and acyclic topological execution.
+- Component execution enforces per-node deadlines and the remaining global budget, with terminal node status and sanitized failure telemetry.
+- Verification is associated with the current candidate answer and graph revision; superseded verifier verdicts are ignored.
+- Arithmetic verification uses complete numeric-value comparison, and JSON syntax checks run only for JSON format requests.
+- Feedback is deduplicated by `run_id` and attributed to the latest completed synthesis model, never a verifier.
+- Image base64 payloads are redacted from persisted and returned workflow metadata.
+
 ## 1. Architectural Overview
 
 NeuroRoute AI separates the adaptive inference control plane from registered deterministic tools, provider-independent model backends, and SQLite telemetry persistence.

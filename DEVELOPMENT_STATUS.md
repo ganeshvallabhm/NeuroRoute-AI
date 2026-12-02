@@ -1,7 +1,8 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
 **Last Updated**: 2026-12-02 (Phase 2 completed)
-**Current Phase**: Phase 2 — Dynamic DAG Planning, Verification, Escalation, Optimizer & Playground (**Complete — Ready for Phase 3**)
+**Last Updated**: 2026-12-02 (Phase 3 correctness and reliability pass completed)
+**Current Phase**: Phase 3 — Focused Correctness and Reliability Pass (**Complete — Ready for enterprise UI and benchmark work**)
 
 ---
 
@@ -51,4 +52,21 @@
 
 ## Readiness for Phase 3
 
-**Ready for Phase 3 (Enterprise Observability UI & Benchmark Preparation).**
+**Phase 3 correction pass completed.**
+
+## Phase 3 Observed Verification Results
+
+- Backend Pytest: `54 passed, 1 warning in 3.21s`.
+- Frontend Vitest: `1 test file passed, 3 tests passed`.
+- Frontend production build: `tsc -b && vite build` passed; 31 modules transformed.
+- Simple factual regression: mocked capital-of-France request used exactly one model call and zero escalation events, with `assurance_state="unverified"`.
+- Arithmetic regressions: standalone `247*36`, `(2+3)*4`, `12*(3+4)`, `sqrt(16)+2`, and `1,000*3` passed; numeric verification accepted `8,892` for `8892` and rejected `18892` and `8892.5`.
+- Duplicate feedback: concurrent duplicate submissions are protected by a unique SQLite index and return conflict.
+- Existing database migration: startup deduplicates legacy feedback by `run_id`, then creates `uq_inference_feedback_run_id`.
+- Raw vision image base64 is redacted in persisted and returned workflow metadata.
+- No real provider calls are made by automated tests; provider transport mocks and isolated in-memory SQLite databases are used.
+
+## Phase 3 Findings Status
+
+- Corrected: task-aware stopping, assurance states, DAG edge/reference validation, per-node/global deadline handling, stale verifier isolation, complete numeric verification, JSON-format-only syntax checks, explicit document intent, feedback deduplication and final-answer attribution.
+- Remaining: no real benchmark has been executed, so no adaptive performance improvement is claimed. Provider-side free-tier pricing and independent cross-model verifier independence remain explicitly disclosed limitations.
