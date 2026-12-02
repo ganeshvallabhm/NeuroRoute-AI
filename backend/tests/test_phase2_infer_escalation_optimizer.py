@@ -55,7 +55,7 @@ def test_infer_deterministic_math_and_budget_exhaustion() -> None:
     assert tight_resp.status_code == 200
     tight_body = tight_resp.json()
     assert tight_body["execution_status"] == "budget_exhausted"
-    assert tight_body["confidence"]["level"] == "unknown"
+    assert tight_body["confidence"]["level"] == "unverified"
 
 
 def test_infer_bounded_escalation_and_insufficient_evidence() -> None:
@@ -194,3 +194,41 @@ def test_simple_factual_unverified_single_call_and_duplicate_feedback() -> None:
     duplicate = client.post("/api/v1/feedback", json={"run_id": body["run_id"], "is_correct": False})
     assert first.status_code == 200
     assert duplicate.status_code == 409
+
+
+def test_lightweight_server_error_escalates_once_but_rate_limit_does_not() -> None:
+    server_error_calls = 0
+
+    def server_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal server_error_calls
+        server_error_calls += 1
+        if "gemini-3.5-flash-lite" in str(request.url):
+            return httpx.Response(500, json={"error": {"message": "temporary failure"}})
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Recovered answer"}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 3, "totalTokenCount": 15},
+            },
+        )
+
+    app = create_app(settings=_gemini_settings(), transport=httpx.MockTransport(server_handler))
+    client = TestClient(app)
+    body = client.post("/api/v1/infer", json={"query": "Explain this briefly."}).json()
+    assert server_error_calls >= 2
+    assert len(body["escalation_events"]) == 1
+    assert body["final_answer"] == "Recovered answer"
+
+    def quota_handler(request: httpx.Request) -> httpx.Response:
+        if "gemini-3.5-flash-lite" in str(request.url):
+            return httpx.Response(429, json={"error": {"message": "quota exhausted"}})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "unused"}]}}]})
+
+    quota_app = create_app(settings=_gemini_settings(), transport=httpx.MockTransport(quota_handler))
+    quota_client = TestClient(quota_app)
+    quota_body = quota_client.post(
+        "/api/v1/infer",
+        json={"query": "What is the capital of France?", "optimization_preference": "balanced"},
+    ).json()
+    assert quota_body["execution_status"] == "failed"
+    assert quota_body["escalation_events"] == []

@@ -227,13 +227,23 @@ class AdaptiveInferenceOrchestrator:
                         node_id=esc_synth_id,
                         component_id="model.advanced",
                         input_params={"prompt": request.query, "max_tokens": 512, "temperature": 0.1},
-                        dependencies=[esc_ret_id],
+                        dependencies=[
+                            esc_ret_id,
+                            *[
+                                dep
+                                for dep in (last_synth.dependencies if last_synth is not None else [])
+                                if dep != ret_nodes[-1].node_id
+                            ],
+                        ],
                         output_bindings={"content": "candidate_answer"},
                         required_capabilities=["text_generation"],
                         timeout_seconds=20.0,
                     )
                 )
                 added_edges.append(WorkflowEdge(source=esc_ret_id, target=esc_synth_id))
+                for dep in (last_synth.dependencies if last_synth is not None else []):
+                    if dep != ret_nodes[-1].node_id:
+                        added_edges.append(WorkflowEdge(source=dep, target=esc_synth_id))
                 action_desc = "Relaxed retrieval threshold (min_score=0.01) + advanced synthesis."
             elif last_synth is not None:
                 esc_synth_id = f"synth_esc_{attempt}"
@@ -287,6 +297,9 @@ class AdaptiveInferenceOrchestrator:
                 state.warnings.append("Graph node cap reached; cannot append escalation nodes.")
                 break
 
+            for node in graph.nodes:
+                if node.node_id.startswith(("synth", "verify")):
+                    node.status = "superseded"
             graph.revision += 1
             graph.nodes.extend(added_nodes)
             graph.edges.extend(added_edges)
@@ -315,10 +328,7 @@ class AdaptiveInferenceOrchestrator:
                 final_answer=final_answer,
                 missing_evidence=missing_evidence,
             )
-            esc_ok = not any(v.passed is False for v in verifications) and confidence.level in {
-                "high",
-                "medium",
-            }
+            esc_ok = final_answer is not None and not any(v.passed is False for v in verifications)
             escalation_events.append(
                 EscalationEventDTO(
                     attempt=attempt,
@@ -335,19 +345,20 @@ class AdaptiveInferenceOrchestrator:
             exec_status: ExecutionStatus = "budget_exhausted"
             term_reason = "Terminated cleanly due to computational budget limit."
             stopping_reason_code = "budget_exhausted"
-        elif missing_evidence and (final_answer is None or confidence.level == "insufficient"):
+        elif missing_evidence:
             exec_status = "insufficient_evidence"
             term_reason = "Insufficient supporting evidence in indexed documents."
             stopping_reason_code = "missing_required_evidence"
-            if final_answer is None:
-                final_answer = (
-                    "Insufficient evidence found in the provided documents to answer reliably."
-                )
+            final_answer = "Insufficient evidence found in the provided documents to answer reliably."
+        elif any(v.passed is False for v in verifications):
+            exec_status = "verification_failed"
+            term_reason = "Failed required verification after bounded correction."
+            stopping_reason_code = "verification_failed"
         elif final_answer is None:
             exec_status = "failed"
             term_reason = "All synthesis/tool paths failed or were cancelled."
             stopping_reason_code = "missing_final_answer"
-        elif any(n.status == "failed" for n in graph.nodes):
+        elif any(n.status == "failed" for n in graph.nodes if n.status != "superseded"):
             exec_status = "partial"
             term_reason = "Completed with partial node failures."
             stopping_reason_code = "partial_node_failure"
@@ -442,6 +453,33 @@ class AdaptiveInferenceOrchestrator:
             verifications=verifications,
             missing_evidence=missing_evidence,
         )
+        if exec_status == "verification_failed":
+            answer_assurance = "verification_failed"
+        elif exec_status == "insufficient_evidence":
+            answer_assurance = "abstained"
+        elif assurance_state == "verified":
+            answer_assurance = "verified"
+        elif assurance_state in {"unverified", "unknown"}:
+            answer_assurance = "unverified_low_risk"
+        else:
+            answer_assurance = assurance_state
+        cost_unknown_model_calls = sum(
+            1
+            for item in state.telemetry_items
+            if item.is_model_call
+            and (item.usage is None or item.usage.cost_status == "unknown")
+        )
+        cost_known_model_calls = sum(
+            1
+            for item in state.telemetry_items
+            if item.is_model_call and item.usage is not None
+        )
+        usage_missing_count = sum(
+            1
+            for item in state.telemetry_items
+            if item.is_model_call
+            and (item.usage is None or item.usage.total_tokens is None)
+        )
         return InferResponse(
             run_id=run_id,
             request_analysis=analysis,
@@ -450,6 +488,7 @@ class AdaptiveInferenceOrchestrator:
             final_answer=final_answer,
             final_answer_node_id=final_answer_node_id,
             assurance_state=assurance_state,
+            answer_assurance=answer_assurance,
             partial_results=partial_results,
             evidence_citations=citations,
             verification_results=verifications,
@@ -467,6 +506,18 @@ class AdaptiveInferenceOrchestrator:
             estimated_equivalent_cost_usd=(
                 run_row.estimated_equivalent_cost_usd if run_row else None
             ),
+            cost_coverage={
+                "value": (
+                    run_row.estimated_equivalent_cost_usd
+                    if run_row
+                    and cost_unknown_model_calls == 0
+                    else None
+                ),
+                "known_model_calls": cost_known_model_calls,
+                "unknown_model_calls": cost_unknown_model_calls,
+                "complete": cost_unknown_model_calls == 0,
+            },
+            usage_missing_count=usage_missing_count,
             budget_usage=budget_summary,
             termination_reason=term_reason,
             termination_reason_code=stopping_reason_code,

@@ -162,6 +162,8 @@ class WorkflowPlanner:
         pure_math = (
             needs_math
             and analysis.extracted_math_expression is not None
+            and analysis.expression_coverage >= 0.75
+            and len(re.findall(r"[A-Za-z0-9]+", re.sub(re.escape(analysis.extracted_math_expression), " ", analysis.query, flags=re.IGNORECASE))) <= 3
             and not needs_doc
             and not has_image
             and not needs_reasoning

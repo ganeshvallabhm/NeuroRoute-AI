@@ -1,5 +1,6 @@
 """Typed component wrappers integrating Phase 0 AI model adapters into the registry."""
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -42,9 +43,9 @@ class ModelTextOutput(BaseModel):
 class VerifierInput(BaseModel):
     """Input schema for running a separate verification pass over a candidate answer."""
 
-    query: str = Field(min_length=1, max_length=4000)
-    candidate_answer: str = Field(min_length=1, max_length=4000)
-    evidence: str | None = Field(default=None, max_length=4000)
+    query: str = Field(min_length=1, max_length=8000)
+    candidate_answer: str = Field(min_length=1, max_length=8000)
+    evidence: str | None = Field(default=None, max_length=8000)
     max_tokens: int = Field(default=256, ge=32, le=1024)
 
 
@@ -77,11 +78,10 @@ async def _execute_guarded_slot(
     call_guard: ModelCallGuard,
     slot: ModelSlotName,
     request: ModelRequest,
-) -> ModelResponse:
+) -> tuple[ModelResponse, int]:
     adapter = adapter_registry.get_adapter(slot)
     try:
-        response, _attempts = await call_guard.call_adapter(adapter, request)
-        return response
+        return await call_guard.call_adapter(adapter, request)
     except AdapterError as exc:
         raise _map_adapter_error(exc) from exc
 
@@ -122,7 +122,7 @@ class ModelSlotComponent(BaseComponent):
             messages.append(ModelMessage(role="system", content=parsed_input.system_prompt))
         messages.append(ModelMessage(role="user", content=parsed_input.prompt))
 
-        response = await _execute_guarded_slot(
+        response, attempts = await _execute_guarded_slot(
             adapter_registry=self._adapter_registry,
             call_guard=self._call_guard,
             slot=self.slot,
@@ -146,6 +146,7 @@ class ModelSlotComponent(BaseComponent):
             "model_id": response.model_id,
             "usage": response.usage,
             "is_model_call": True,
+            "http_attempts": attempts,
         }
 
 
@@ -190,7 +191,7 @@ class VerifierModelComponent(BaseComponent):
             f"Candidate Answer: {parsed_input.candidate_answer}"
             f"{evidence_block}"
         )
-        response = await _execute_guarded_slot(
+        response, attempts = await _execute_guarded_slot(
             adapter_registry=self._adapter_registry,
             call_guard=self._call_guard,
             slot="verifier",
@@ -202,9 +203,9 @@ class VerifierModelComponent(BaseComponent):
         )
         upper = response.content.strip().upper()
         verified_flag: bool | None = None
-        if upper.startswith("PASS"):
+        if re.search(r"^\W*(PASS)\b", upper):
             verified_flag = True
-        elif upper.startswith("FAIL"):
+        elif re.search(r"^\W*(FAIL)\b", upper):
             verified_flag = False
 
         output = VerifierOutput(
@@ -221,6 +222,7 @@ class VerifierModelComponent(BaseComponent):
             "model_id": response.model_id,
             "usage": response.usage,
             "is_model_call": True,
+            "http_attempts": attempts,
         }
 
 

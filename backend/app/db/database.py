@@ -89,6 +89,24 @@ def init_db(engine: Engine) -> None:
                     ON inference_feedback(run_id)
                     """
                 )
+            if "component_executions" in table_names:
+                columns = {
+                    row[1]
+                    for row in connection.exec_driver_sql(
+                        "PRAGMA table_info(component_executions)"
+                    ).fetchall()
+                }
+                if "http_attempts" not in columns:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE component_executions ADD COLUMN http_attempts INTEGER NOT NULL DEFAULT 1"
+                    )
+            if "routing_feedback_stats" in table_names:
+                connection.exec_driver_sql(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS uq_routing_feedback_capability_component
+                    ON routing_feedback_stats(capability_key, component_id)
+                    """
+                )
 
 
 @contextmanager

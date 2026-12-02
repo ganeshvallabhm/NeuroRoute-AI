@@ -83,6 +83,9 @@ class RoutingFeedbackStat(Base):
     """Aggregated historical performance grouped by capability_key and component_id."""
 
     __tablename__ = "routing_feedback_stats"
+    __table_args__ = (
+        UniqueConstraint("capability_key", "component_id", name="uq_routing_feedback_capability_component"),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid_hex)
     capability_key: Mapped[str] = mapped_column(String(128), index=True)
@@ -131,6 +134,7 @@ class ComponentExecution(Base):
     provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     latency_ms: Mapped[float] = mapped_column(Float)
+    http_attempts: Mapped[int] = mapped_column(Integer, default=1)
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     thinking_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)

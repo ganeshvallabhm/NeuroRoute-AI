@@ -1,7 +1,6 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-02 (Phase 2 completed)
-**Last Updated**: 2026-12-02 (Phase 3 correctness and reliability pass completed)
+**Last Updated**: 2026-12-02 (Independent Claude review pass completed)
 **Current Phase**: Phase 3 — Focused Correctness and Reliability Pass (**Complete — Ready for enterprise UI and benchmark work**)
 
 ---
@@ -56,7 +55,7 @@
 
 ## Phase 3 Observed Verification Results
 
-- Backend Pytest: `54 passed, 1 warning in 3.21s`.
+- Backend Pytest: `61 passed, 1 warning in 3.77s`.
 - Frontend Vitest: `1 test file passed, 3 tests passed`.
 - Frontend production build: `tsc -b && vite build` passed; 31 modules transformed.
 - Simple factual regression: mocked capital-of-France request used exactly one model call and zero escalation events, with `assurance_state="unverified"`.
@@ -64,9 +63,12 @@
 - Duplicate feedback: concurrent duplicate submissions are protected by a unique SQLite index and return conflict.
 - Existing database migration: startup deduplicates legacy feedback by `run_id`, then creates `uq_inference_feedback_run_id`.
 - Raw vision image base64 is redacted in persisted and returned workflow metadata.
+- Missing evidence now takes precedence over verifier-failure status and always returns abstention text.
+- Server 500 and 503 model failures may escalate to the advanced slot once; HTTP 429/quota failures stop without repeated escalation.
+- Vision calls use model-call accounting because `VisionHandlerComponent.uses_llm=True`.
 - No real provider calls are made by automated tests; provider transport mocks and isolated in-memory SQLite databases are used.
 
 ## Phase 3 Findings Status
 
 - Corrected: task-aware stopping, assurance states, DAG edge/reference validation, per-node/global deadline handling, stale verifier isolation, complete numeric verification, JSON-format-only syntax checks, explicit document intent, feedback deduplication and final-answer attribution.
-- Remaining: no real benchmark has been executed, so no adaptive performance improvement is claimed. Provider-side free-tier pricing and independent cross-model verifier independence remain explicitly disclosed limitations.
+- Remaining: no real benchmark has been executed, so no adaptive performance improvement is claimed. Provider-side free-tier billing and independent cross-model verifier independence remain explicitly disclosed limitations.

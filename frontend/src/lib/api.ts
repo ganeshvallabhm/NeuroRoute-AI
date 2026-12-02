@@ -187,6 +187,7 @@ export interface InferResponseDTO {
   final_answer: string | null;
   final_answer_node_id: string | null;
   assurance_state: "verified" | "unverified" | "insufficient_evidence" | "failed" | "unknown";
+  answer_assurance: "verified" | "unverified_low_risk" | "verification_failed" | "abstained";
   partial_results: Record<string, unknown>;
   evidence_citations: EvidenceCitationDTO[];
   verification_results: VerificationCheckDTO[];
@@ -202,6 +203,13 @@ export interface InferResponseDTO {
   cost_status: string;
   termination_reason: string;
   termination_reason_code: string;
+  cost_coverage: {
+    value: number | null;
+    known_model_calls: number;
+    unknown_model_calls: number;
+    complete: boolean;
+  };
+  usage_missing_count: number;
   warnings: string[];
 }
 

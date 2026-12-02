@@ -186,3 +186,42 @@ def test_phase3_complete_numeric_verification(answer: str, expected: bool) -> No
     )
     arithmetic = next(c for c in checks if "arithmetic" in c.check_name)
     assert arithmetic.passed is expected
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_math"),
+    [
+        ("2026-12-02", None),
+        ("Call 555-123-4567", None),
+        ("ID ABC-123-456", None),
+        ("12*3? Also name the capital of France", "12*3"),
+        ("$50 per seat, 3 seats: total cost?", None),
+    ],
+)
+def test_phase3_identifier_and_dollar_queries_not_pure_math(query: str, expected_math: str | None) -> None:
+    analysis = analyze_request_complexity(ComplexityAnalysisInput(query=query))
+    assert analysis.extracted_math_expression == expected_math
+    app = _app()
+    planner: WorkflowPlanner = app.state.orchestrator._planner
+    graph = planner.plan_initial_graph(
+        request=InferRequest(query=query),
+        analysis=analysis,
+    )
+    if expected_math is None:
+        assert all(node.component_id != "tool.calculator" for node in graph.nodes)
+
+
+def test_phase3_no_document_source_query_and_structured_non_json() -> None:
+    source_analysis = analyze_request_complexity(
+        ComplexityAnalysisInput(query="What is the source of the Nile?", available_document_count=0)
+    )
+    assert "document_grounding" not in source_analysis.detected_task_types
+
+    bullet_analysis = analyze_request_complexity(
+        ComplexityAnalysisInput(query="Answer with bullets.")
+    )
+    table_analysis = analyze_request_complexity(
+        ComplexityAnalysisInput(query="Return it as a markdown table.")
+    )
+    assert bullet_analysis.structured_output_format == "bullets"
+    assert table_analysis.structured_output_format == "table"

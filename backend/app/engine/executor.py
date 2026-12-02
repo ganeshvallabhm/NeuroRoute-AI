@@ -155,9 +155,32 @@ class AsyncDAGExecutor:
 
             async def _run_node(node: WorkflowNodeSpec) -> None:
                 component = self._registry.get(node.component_id)
+                effective_params: dict[str, Any] = {}
+                try:
+                    effective_params = _compose_model_prompt(base_query, node, exec_state.outputs)
+                    if "max_tokens" in effective_params:
+                        effective_params["max_tokens"] = min(
+                            int(effective_params["max_tokens"]),
+                            budget.remaining_tokens(),
+                        )
+                        if effective_params["max_tokens"] < 1:
+                            node.status = "cancelled"
+                            node.error_message = "Token budget exhausted."
+                            exec_state.termination_reason = "budget_exhausted"
+                            exec_state.warnings.append(node.error_message)
+                            return
+                except Exception as exc:
+                    node.status = "failed"
+                    node.error_message = _sanitize_error(
+                        f"Prompt composition failed: {type(exc).__name__}",
+                        "Prompt composition failed.",
+                    )
+                    return
                 if component.uses_llm:
                     try:
-                        await budget.reserve_model_call()
+                        prompt_text = str(effective_params.get("prompt") or "")
+                        estimated_tokens = len(prompt_text) // 4 + int(effective_params.get("max_tokens") or 256)
+                        await budget.reserve_model_call(estimated_min_tokens=estimated_tokens)
                     except BudgetExceededError as exc:
                         node.status = "cancelled"
                         node.error_message = exc.reason
@@ -172,7 +195,6 @@ class AsyncDAGExecutor:
                     return
 
                 node.status = "running"
-                effective_params = _compose_model_prompt(base_query, node, exec_state.outputs)
                 remaining_seconds = budget.remaining_seconds()
                 effective_timeout = min(node.timeout_seconds, remaining_seconds)
                 if effective_timeout <= 0:
@@ -218,8 +240,20 @@ class AsyncDAGExecutor:
                             "Unexpected component failure.",
                         ),
                     )
+                finish_reason = (
+                    str(result.output.get("finish_reason"))
+                    if result.output and result.output.get("finish_reason")
+                    else None
+                )
+                if result.status == "success" and finish_reason:
+                    normalized_finish = finish_reason.upper()
+                    if normalized_finish in {"MAX_TOKENS", "LENGTH", "CONTENT_FILTER", "SAFETY"}:
+                        result.status = "error"
+                        result.error_category = "truncated_response"
+                        result.error_message = f"Model response ended with finish_reason={finish_reason}; answer may be incomplete."
                 node.latency_ms = result.latency_ms
                 exec_state.results[node.node_id] = result
+                await budget.record_http_attempts(result.http_attempts if result.is_model_call else 0)
 
                 if result.usage and result.usage.total_tokens:
                     await budget.reconcile_tokens(result.usage.total_tokens)
@@ -237,6 +271,7 @@ class AsyncDAGExecutor:
                         error_category=result.error_category,
                         error_message=result.error_message,
                         metadata={"node_id": node.node_id, "revision": graph.revision},
+                        http_attempts=result.http_attempts,
                     )
                 )
 
@@ -251,6 +286,6 @@ class AsyncDAGExecutor:
                             f"Provider rate limit hit on {node.component_id}; not retried."
                         )
 
-            await asyncio.gather(*(_run_node(n) for n in ready))
+            await asyncio.gather(*(_run_node(n) for n in ready), return_exceptions=True)
 
         return exec_state

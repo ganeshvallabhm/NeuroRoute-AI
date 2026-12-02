@@ -8,16 +8,20 @@ from pydantic import BaseModel, Field
 from app.engine.estimator import ComplexityAnalysisOutput
 
 OptimizationPreference = Literal["speed", "balanced", "cost_efficiency", "reliability"]
-NodeStatus = Literal["pending", "running", "completed", "failed", "skipped", "cancelled"]
+NodeStatus = Literal["pending", "running", "completed", "failed", "skipped", "cancelled", "superseded"]
 ExecutionStatus = Literal[
     "completed",
     "partial",
     "failed",
     "budget_exhausted",
     "insufficient_evidence",
+    "verification_failed",
 ]
 AssuranceState = Literal[
     "verified",
+    "unverified_low_risk",
+    "verification_failed",
+    "abstained",
     "unverified",
     "insufficient_evidence",
     "failed",
@@ -30,7 +34,7 @@ class InferRequest(BaseModel):
 
     query: str = Field(min_length=1, max_length=8000)
     document_ids: list[str] | None = Field(default=None, max_length=50)
-    image_base64: str | None = None
+    image_base64: str | None = Field(default=None, max_length=15_000_000)
     image_content_type: str | None = None
     optimization_preference: OptimizationPreference = "balanced"
     max_model_calls: int = Field(default=4, ge=0, le=20)
@@ -116,7 +120,7 @@ class ConfidenceReport(BaseModel):
     """Explainable, explicitly uncalibrated heuristic confidence assessment."""
 
     score: float | None
-    level: Literal["high", "medium", "low", "insufficient", "unknown"]
+    level: Literal["high", "medium", "low", "insufficient", "unknown", "unverified"]
     is_heuristic: bool = True
     signals: list[ConfidenceSignal]
     applied_rules: list[str]
@@ -145,6 +149,7 @@ class BudgetUsageSummary(BaseModel):
     used_total_tokens: int
     max_escalations: int
     used_escalations: int
+    http_attempts: int = 0
     note: str = (
         "Provider-reported total tokens are reconciled after execution; exact provider-side "
         "token usage cannot be hard-capped mid-flight."
@@ -161,6 +166,7 @@ class InferResponse(BaseModel):
     final_answer: str | None
     final_answer_node_id: str | None = None
     assurance_state: AssuranceState = "unknown"
+    answer_assurance: AssuranceState = "unknown"
     partial_results: dict[str, Any] = Field(default_factory=dict)
     evidence_citations: list[EvidenceCitation] = Field(default_factory=list)
     verification_results: list[VerificationCheckResult] = Field(default_factory=list)
@@ -176,6 +182,8 @@ class InferResponse(BaseModel):
     cost_status: str = "unknown"
     actual_billed_cost_usd: float | None = None
     estimated_equivalent_cost_usd: float | None = None
+    cost_coverage: dict[str, Any] = Field(default_factory=dict)
+    usage_missing_count: int = 0
     budget_usage: BudgetUsageSummary
     termination_reason: str
     termination_reason_code: str = "completed_initial_workflow"

@@ -192,7 +192,7 @@ class VisionHandlerComponent(BaseComponent):
             image_mime_type=validated.mime_type,
         )
         try:
-            response, _attempts = await self._call_guard.call_adapter(adapter, request)
+            response, attempts = await self._call_guard.call_adapter(adapter, request)
         except AdapterError as exc:
             status_map = {
                 "unconfigured": "unavailable",
@@ -224,4 +224,5 @@ class VisionHandlerComponent(BaseComponent):
             "model_id": response.model_id,
             "usage": response.usage,
             "is_model_call": True,
+            "http_attempts": attempts,
         }

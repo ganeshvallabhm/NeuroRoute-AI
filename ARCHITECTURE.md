@@ -3,7 +3,7 @@
 ## Phase 3 Reliability Corrections
 
 - Confidence estimation is separate from reason-coded stopping decisions.
-- Assurance states are exposed as `verified`, `unverified`, `insufficient_evidence`, `failed`, or `unknown`.
+- Assurance states are exposed as `verified`, `unverified_low_risk`, `verification_failed`, `abstained`, `failed`, or `unknown`.
 - DAG validation requires dependency edges, known output fields, bounded nodes/depth, and acyclic topological execution.
 - Component execution enforces per-node deadlines and the remaining global budget, with terminal node status and sanitized failure telemetry.
 - Verification is associated with the current candidate answer and graph revision; superseded verifier verdicts are ignored.
@@ -67,7 +67,7 @@ NeuroRoute-AI/
 │   │   │   └── telemetry.py            # Monotonic timing, thinking-token & separated cost accounting
 │   │   ├── api/                        # Health, Models, Components, Tools/Vision, Documents, Complexity, Telemetry
 │   │   └── schemas/                    # Typed Pydantic v2 API contracts
-│   └── tests/                          # Pytest test suite (39 tests)
+│   └── tests/                          # Pytest test suite (61 tests)
 └── frontend/                           # React + TypeScript + Vite connectivity console (Phase 0 UI preserved)
 ```
 

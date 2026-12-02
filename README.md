@@ -72,7 +72,7 @@ Open `http://127.0.0.1:5173/` in your browser.
 ### 4. Run Automated Tests
 
 ```powershell
-# Backend tests (54 tests)
+# Backend tests (61 tests)
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 

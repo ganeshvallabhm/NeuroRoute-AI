@@ -14,9 +14,8 @@ _TOKEN_RE = re.compile(r"[a-z0-9]+")
 def _extract_json_candidate(text: str) -> str:
     stripped = text.strip()
     if stripped.startswith("```"):
-        lines = stripped.splitlines()
-        if len(lines) >= 3:
-            return "\n".join(lines[1:-1]).strip()
+        stripped = re.sub(r"^```(?:json)?\s*", "", stripped, flags=re.IGNORECASE)
+        stripped = re.sub(r"\s*```$", "", stripped)
     return stripped
 
 
@@ -132,8 +131,9 @@ def run_task_verifications(
                 )
             )
         elif final_answer:
-            ans_tokens = set(_TOKEN_RE.findall(final_answer.lower()))
-            ev_tokens = set(_TOKEN_RE.findall(" ".join(h["excerpt"].lower() for h in hits)))
+            stopwords = {"the","a","an","is","are","of","to","in","and","or","for","with","on","at","it","as"}
+            ans_tokens = set(_TOKEN_RE.findall(final_answer.lower())) - stopwords
+            ev_tokens = set(_TOKEN_RE.findall(" ".join(h["excerpt"].lower() for h in hits))) - stopwords
             overlap = len(ans_tokens & ev_tokens)
             grounded = overlap >= 2 or (len(ans_tokens) <= 4 and overlap >= 1)
             checks.append(
@@ -160,7 +160,7 @@ def run_task_verifications(
             json.loads(candidate)
             checks.append(
                 VerificationCheckResult(
-                    check_name="structured_json_schema",
+                    check_name="structured_json_syntax",
                     check_type="structured_json",
                     passed=True,
                     details="Final answer is valid JSON.",
@@ -170,7 +170,7 @@ def run_task_verifications(
         except ValueError as exc:
             checks.append(
                 VerificationCheckResult(
-                    check_name="structured_json_schema",
+                    check_name="structured_json_syntax",
                     check_type="structured_json",
                     passed=False,
                     details=f"Expected structured JSON output, but parsing failed: {exc}",

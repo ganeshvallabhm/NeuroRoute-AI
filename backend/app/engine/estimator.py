@@ -129,18 +129,11 @@ def _safe_extract_math_expression(text: str) -> str | None:
     stripped = text.strip()
     if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", stripped):
         return None
-    if re.search(r"\b\d{7,}\b", stripped) and "*" not in stripped and "+" not in stripped:
-        return None
-    if re.search(r"(?:\b\d{3}-\d{3}-\d{4}\b|\b\d{10,}\b)", stripped):
+    if re.search(r"\b\d{3}-\d{3}-\d{4}\b|\b\d{10,}\b|[A-Za-z]+-\d{3}-\d+", stripped):
         return None
 
     lower = stripped.lower()
-    candidate = re.sub(
-        r"^(?:calculate|compute|evaluate|find|what\s+is|solve)\s*:?\s*",
-        "",
-        lower,
-        flags=re.IGNORECASE,
-    ).strip()
+    candidate = re.sub(r"^(?:calculate|compute|evaluate|find|what\s+is|solve)\s*:?\s*", "", lower)
     candidate = candidate.rstrip("?. ").strip()
     candidate = _normalize_math_candidate(candidate)
 
@@ -151,40 +144,14 @@ def _safe_extract_math_expression(text: str) -> str | None:
         except CalculatorValidationError:
             pass
 
-    function_match = re.search(
-        r"\b(?:sqrt|pow|abs|round|min|max|floor|ceil|log|log10|exp)\s*\([^()\n]+\)",
-        stripped,
-        flags=re.IGNORECASE,
+    atom = r"(?:\([^()\n]+\)|(?:sqrt|pow|abs|round|min|max|floor|ceil|log|log10|exp)\s*\([^()\n]+\)|-?\d[\d,]*(?:\.\d+(?:[eE][+-]?\d+)?)?)"
+    chain_pattern = re.compile(
+        rf"{atom}(?:\s*(?:\*\*|//|[+\-*/%])\s*{atom})+",
+        re.IGNORECASE,
     )
-    if function_match:
-        candidate = _normalize_math_candidate(function_match.group(0))
-        try:
-            evaluate_expression(candidate)
-            return candidate
-        except CalculatorValidationError:
-            return None
-
-    balanced_match = re.search(
-        r"\([^()\n]*(?:[+\-*/%]|\*\*|//)[^()\n]*\)"
-        r"(?:\s*(?:\*\*|//|[+\-*/%])\s*-?\d[\d,]*(?:\.\d+)?)?",
-        stripped,
-    )
-    if balanced_match:
-        candidate = _normalize_math_candidate(balanced_match.group(0))
-        try:
-            evaluate_expression(candidate)
-            return candidate
-        except CalculatorValidationError:
-            pass
-
-    numeric_match = re.search(
-        r"-?\d[\d,]*(?:\.\d+(?:e[+-]?\d+)?)?"
-        r"(?:\s*(?:\*\*|//|[+\-*/%])\s*-?\d[\d,]*(?:\.\d+(?:e[+-]?\d+)?)?)+",
-        stripped,
-        flags=re.IGNORECASE,
-    )
-    if numeric_match:
-        candidate = _normalize_math_candidate(numeric_match.group(0))
+    match = chain_pattern.search(stripped)
+    if match:
+        candidate = _normalize_math_candidate(match.group(0))
         try:
             evaluate_expression(candidate)
             return candidate
@@ -224,6 +191,7 @@ class ComplexityAnalysisOutput(BaseModel):
     required_capabilities: list[str]
     suggested_components: list[str]
     extracted_math_expression: str | None = None
+    expression_coverage: float = Field(default=1.0, ge=0.0, le=1.0)
     verification_required: bool
     verification_reasons: list[str]
     ambiguity_detected: bool
@@ -289,6 +257,21 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
 
     # 2. Mathematical intent & candidate expression extraction
     extracted_expr = _safe_extract_math_expression(text)
+    expression_coverage = 1.0
+    if extracted_expr:
+        remainder = text.lower().replace(extracted_expr.lower(), " ", 1)
+        remainder = re.sub(
+            r"\b(?:calculate|compute|evaluate|find|what|is|solve|and|also|please)\b",
+            " ",
+            remainder,
+            flags=re.IGNORECASE,
+        )
+        remainder_words = re.findall(r"[A-Za-z0-9]+", remainder)
+        math_chars = len(extracted_expr)
+        expression_coverage = round(
+            math_chars / max(1, math_chars + len(" ".join(remainder_words))),
+            4,
+        )
     math_hits = _contains_any_phrase(lower, _MATH_KEYWORDS)
     math_needed = bool(extracted_expr or math_hits)
     math_weight = 0.16 if extracted_expr else (0.12 if math_hits else 0.0)
@@ -319,7 +302,12 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
     ) is not None]
     has_explicit_doc_ids = bool(parsed.document_ids)
     docs_available = parsed.available_document_count > 0 or has_explicit_doc_ids
-    doc_needed = has_explicit_doc_ids or bool(doc_hits)
+    explicit_doc_cue = bool(re.search(
+        r"\b(?:according to|based on)\b.{0,40}\b(?:uploaded\s+document|provided\s+document|the\s+document)\b"
+        r"|(?:uploaded|provided)\s+(?:document|documents|file|pdf)\b",
+        lower,
+    ))
+    doc_needed = has_explicit_doc_ids or explicit_doc_cue or (bool(doc_hits) and docs_available)
     doc_weight = 0.22 if (doc_needed and docs_available) else (0.14 if doc_needed else 0.0)
     score += doc_weight
     factors.append(
@@ -552,6 +540,7 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
         required_capabilities=list(dict.fromkeys(capabilities)),
         suggested_components=suggested_components,
         extracted_math_expression=extracted_expr,
+        expression_coverage=expression_coverage,
         verification_required=verification_required,
         verification_reasons=verification_reasons,
         ambiguity_detected=ambiguity_detected,

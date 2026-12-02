@@ -19,6 +19,28 @@ def estimate_confidence(
     signals: list[ConfidenceSignal] = []
     applied_rules: list[str] = []
 
+    if not verifications:
+        level = "unverified"
+        return ConfidenceReport(
+            score=None,
+            level=level,
+            is_heuristic=True,
+            signals=[
+                ConfidenceSignal(
+                    signal="no_verification_evidence",
+                    value=None,
+                    weight=0.0,
+                    explanation="No independent or deterministic verification check applied.",
+                )
+            ],
+            applied_rules=["No verification checks -> score=None and level='unverified'; execution success is not correctness."],
+            missing_evidence=missing_evidence,
+            known_limitations=[
+                "Uncalibrated heuristic confidence; not a statistical probability.",
+                "A successful model response is not independently verified.",
+            ],
+        )
+
     if final_answer is None or not final_answer.strip():
         return ConfidenceReport(
             score=None,

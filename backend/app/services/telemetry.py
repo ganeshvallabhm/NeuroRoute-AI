@@ -29,6 +29,7 @@ class ComponentTelemetryInput:
     error_category: str | None = None
     error_message: str | None = None
     metadata: dict[str, Any] | None = None
+    http_attempts: int = 1
 
 
 def parse_pricing_table(raw_json: str) -> dict[str, dict[str, float]]:
@@ -171,6 +172,7 @@ class TelemetryService:
                     provider=item.provider,
                     model_id=item.model_id,
                     latency_ms=round(item.latency_ms, 2),
+                    http_attempts=item.http_attempts,
                     input_tokens=in_tok,
                     output_tokens=out_tok,
                     thinking_tokens=think_tok,
@@ -306,6 +308,30 @@ class TelemetryService:
             ),
             "unknown_cost_execution_count": sum(
                 1 for ex in executions if ex.cost_status == "unknown"
+            ),
+            "cost_coverage": {
+                "value": (
+                    _safe_sum_floats([ex.estimated_equivalent_cost_usd for ex in executions])
+                    if not any(ex.component_category == "model" and ex.cost_status == "unknown" for ex in executions)
+                    else None
+                ),
+                "known_model_calls": sum(
+                    1 for ex in executions
+                    if ex.component_category == "model" and ex.cost_status != "unknown"
+                ),
+                "unknown_model_calls": sum(
+                    1 for ex in executions
+                    if ex.component_category == "model" and ex.cost_status == "unknown"
+                ),
+                "complete": not any(
+                    ex.component_category == "model" and ex.cost_status == "unknown"
+                    for ex in executions
+                ),
+            },
+            "usage_missing_count": sum(
+                1 for ex in executions
+                if ex.component_category == "model"
+                and ex.provider_total_tokens is None
             ),
             "components": per_component,
         }

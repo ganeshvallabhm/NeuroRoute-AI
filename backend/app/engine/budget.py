@@ -33,6 +33,8 @@ class BudgetController:
         self._used_model_calls = 0
         self._used_total_tokens = 0
         self._used_escalations = 0
+        self._reserved_tokens = 0
+        self._http_attempts = 0
         self._start_monotonic = time.monotonic()
         self._lock = asyncio.Lock()
 
@@ -44,6 +46,21 @@ class BudgetController:
 
     def is_time_exceeded(self) -> bool:
         return self.remaining_seconds() <= 0.0
+
+    def remaining_model_calls(self) -> int:
+        return max(0, self.max_model_calls - self._used_model_calls)
+
+    def remaining_tokens(self) -> int:
+        return max(0, self.max_token_budget - max(self._used_total_tokens, self._reserved_tokens))
+
+    def remaining_escalations(self) -> int:
+        return max(0, self.max_escalations - self._used_escalations)
+
+    async def record_http_attempts(self, attempts: int) -> None:
+        if attempts <= 0:
+            return
+        async with self._lock:
+            self._http_attempts += max(1, attempts)
 
     async def reserve_model_call(self, *, estimated_min_tokens: int = 16) -> None:
         """Atomically reserve one model-call slot before launching an async provider call."""
@@ -61,6 +78,7 @@ class BudgetController:
                     f"Token budget ({self.max_token_budget}) insufficient for next model call."
                 )
             self._used_model_calls += 1
+            self._reserved_tokens += max(estimated_min_tokens, 16)
 
     async def reconcile_tokens(self, provider_total_tokens: int | None) -> None:
         """Reconcile actual provider-reported total tokens after execution completes."""
@@ -91,4 +109,5 @@ class BudgetController:
             used_total_tokens=self._used_total_tokens,
             max_escalations=self.max_escalations,
             used_escalations=self._used_escalations,
+            http_attempts=self._http_attempts,
         )

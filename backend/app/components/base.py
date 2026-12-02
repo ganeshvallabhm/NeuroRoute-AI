@@ -48,6 +48,7 @@ class ComponentExecutionResult(BaseModel):
     is_model_call: bool = False
     error_category: str | None = None
     error_message: str | None = None
+    http_attempts: int = 1
 
 
 class ComponentError(Exception):
@@ -143,6 +144,7 @@ class BaseComponent(ABC):
                 model_id=extra.get("model_id"),
                 usage=extra.get("usage"),
                 is_model_call=bool(extra.get("is_model_call", self.uses_llm)),
+                http_attempts=int(extra.get("http_attempts", 1)),
             )
         except TimeoutError:
             elapsed = round((time.monotonic() - start) * 1000.0, 2)
