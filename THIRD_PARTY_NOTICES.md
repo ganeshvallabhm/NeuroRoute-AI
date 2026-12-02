@@ -1,0 +1,45 @@
+# THIRD_PARTY_NOTICES.md — Third-Party Libraries, Models, and Tooling Disclosures
+
+This document discloses third-party open-source packages, model providers/IDs, and AI-assisted development tools used in **NeuroRoute AI** (SpectoV National Hackathon 2026 — SNH-AI-02).
+
+## 1. Backend Frameworks & Libraries (Python 3.13.12)
+
+| Component | Installed Version | Purpose | License |
+| :--- | :--- | :--- | :--- |
+| Python | 3.13.12 | Runtime language | PSF License |
+| FastAPI | 0.165.0 | Async REST API framework | MIT License |
+| Uvicorn | 0.55.0 | ASGI server | BSD-3-Clause License |
+| Pydantic | 2.14.4 | Schema validation | MIT License |
+| pydantic-settings | 2.16.3 | Environment configuration | MIT License |
+| httpx | 0.29.0 | Async HTTP client for model adapters | BSD-3-Clause License |
+| python-dotenv | 1.2.4 | `.env` file loading support | BSD-3-Clause License |
+| Pytest | 8.4.2 | Backend unit and integration testing | MIT License |
+| pytest-asyncio | 0.26.0 | Async test support for Pytest | Apache-2.0 License |
+
+## 2. Frontend Frameworks & Libraries (Node.js v24.12.0)
+
+| Component | Installed Version | Purpose | License |
+| :--- | :--- | :--- | :--- |
+| React & React DOM | 19.3.1 | UI component library | MIT License |
+| Vite | 6.4.6 | Frontend build tool and dev server | MIT License |
+| `@vitejs/plugin-react` | 4.7.0 | React Fast Refresh / JSX plugin | MIT License |
+| TypeScript | 5.9.3 | Static type checking | Apache-2.0 License |
+| Tailwind CSS & `@tailwindcss/vite` | 4.3.5 | Utility-first CSS styling | MIT License |
+| Vitest | 3.2.7 | Frontend test runner | MIT License |
+| `@testing-library/react` | 16.3.3 | React UI testing utilities | MIT License |
+| `@testing-library/jest-dom` | 6.9.1 | DOM assertion matchers | MIT License |
+| jsdom | 26.1.0 | DOM environment for Vitest tests | MIT License |
+
+*(Planned for Phase 3: `@xyflow/react` [MIT], `recharts` [MIT], `lucide-react` [ISC], and shadcn/ui component patterns [MIT]. They will be recorded with exact installed versions when added.)*
+
+## 3. Configurable External / Local Model Providers & Model IDs
+
+NeuroRoute AI is provider-independent and bundles no proprietary model weights. Default `.env.example` templates reference:
+- **Groq OpenAI-Compatible API** (`llama-3.1-8b-instant`, `llama-3.3-70b-versatile`) — user supplies own free-tier/paid `GROQ_API_KEY`.
+- **Google Gemini API** (`gemini-2.5-flash`) — user supplies own free-tier/paid `GEMINI_API_KEY`.
+- **OpenRouter / OpenAI-Compatible Endpoints** — optional user-configured endpoints.
+- **Ollama** — optional open-source local model runner (`http://localhost:11434`).
+
+## 4. AI Development Tools Disclosure
+
+- Architecture scaffolding, code generation, documentation drafting, and automated test implementation in this workspace are AI-assisted (Google Antigravity AI coding assistant) under developer supervision and review, per SpectoV National Hackathon 2026 project rules.
