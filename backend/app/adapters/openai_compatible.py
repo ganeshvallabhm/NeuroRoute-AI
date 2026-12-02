@@ -92,10 +92,14 @@ class OpenAICompatibleAdapter(BaseModelAdapter):
             raise AdapterError("OpenAI-compatible response returned empty content.", kind="error")
 
         raw_usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        details = raw_usage.get("completion_tokens_details")
+        reasoning = details.get("reasoning_tokens") if isinstance(details, dict) else None
         usage = TokenUsage(
             prompt_tokens=raw_usage.get("prompt_tokens"),
             completion_tokens=raw_usage.get("completion_tokens"),
+            thinking_tokens=reasoning if isinstance(reasoning, int) else None,
             total_tokens=raw_usage.get("total_tokens"),
+            raw_usage=raw_usage or None,
         )
 
         return ModelResponse(

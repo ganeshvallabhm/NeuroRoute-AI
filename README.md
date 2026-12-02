@@ -3,20 +3,26 @@
 **Self-Optimizing AI Inference Architecture**  
 *SpectoV National Hackathon 2026 — Artificial Intelligence Track (`SNH-AI-02`)*
 
-NeuroRoute AI is an adaptive inference infrastructure platform that dynamically compiles and executes directed acyclic computational graphs (DAGs) per query—combining lightweight/advanced models, vision models, retrieval, deterministic tools, confidence estimation, bounded escalation, and historical performance optimization.
+NeuroRoute AI is an adaptive inference infrastructure platform that dynamically combines deterministic tools, lexical document retrieval, vision validation, complexity estimation, provider-independent models, and SQLite telemetry.
 
 ---
 
 ## Current Status
 
-**Phase 0 (Foundation & Connectivity)** is established with:
-- FastAPI backend skeleton with `/health` and `/api/v1/health` endpoints.
-- Provider-independent async model adapter layer (`OpenAICompatibleAdapter`, `GeminiAdapter`, `OllamaAdapter`) and `AdapterRegistry`.
-- Model configuration status and real live connectivity probing (`GET /api/v1/models/status`, `POST /api/v1/models/test-connectivity`).
-- Minimal React + TypeScript + Vite + Tailwind CSS connectivity console.
-- Automated `pytest` and `vitest` test suites.
+**Phase 1 (Foundational Computational Components, Complexity Estimator, SQLite Persistence & Telemetry)** is complete and verified:
+- **SQLite Persistence**: `inference_runs`, `component_executions`, `documents`, `document_chunks`, and `verification_escalation_events` (WAL mode + foreign keys).
+- **Allowlisted Computational Components** (`GET /api/v1/components`):
+  - Safe AST Deterministic Calculator (`POST /api/v1/tools/calculator/execute`, zero LLM / zero `eval()`).
+  - PDF/TXT Document Ingestion (`POST /api/v1/documents/upload`, `GET /api/v1/documents`, `GET /api/v1/documents/{id}`).
+  - Pure-Python Lexical TF-IDF Retrieval Engine (`POST /api/v1/documents/retrieve`, lexical cosine similarity with page/source references and document isolation).
+  - Bounded PNG/JPEG Vision Handler (`POST /api/v1/vision/analyze`).
+  - Explainable Heuristic Complexity & Modality Estimator (`POST /api/v1/complexity/analyze`).
+  - Guarded Model Slots (`model.lightweight`, `model.advanced`, `model.vision`, `model.verifier`).
+- **Telemetry & Reliability** (`GET /api/v1/telemetry/runs`, `GET /api/v1/telemetry/runs/{run_id}`, `GET /api/v1/telemetry/summary`):
+  - Monotonic timing, thinking-token accounting, preserved `raw_usage`, separated `actual_billed_cost_usd` / `estimated_equivalent_cost_usd` / `unknown`, bounded transient retries (never retrying HTTP 429).
+- **Preserved Phase 0 Endpoints**: `/health`, `/api/v1/health`, `/api/v1/models/status`, `/api/v1/models/test-connectivity`, plus minimal React + TypeScript connectivity console.
 
-See [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md) and [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) for current progress and upcoming phases.
+See [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) for full details and Phase 2 roadmap.
 
 ---
 
@@ -24,44 +30,44 @@ See [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md) and [IMPLEMENTATION_PLAN.md
 
 ### 1. Configure Environment Variables
 
-Copy `.env.example` to `.env` in the repository root and set credentials for any provider(s) you wish to test (for example `GROQ_API_KEY`, `GEMINI_API_KEY`, or a running local `OLLAMA_BASE_URL`):
+Copy `.env.example` to `.env` in the repository root and set credentials for any provider(s) you wish to use (for example `GEMINI_API_KEY`, `GROQ_API_KEY`, or local `OLLAMA_BASE_URL`):
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-> **Note**: Never commit `.env`. Leaving keys blank is safe; NeuroRoute will honestly report unconfigured slots without fabricating responses.
+> **Note**: Never commit `.env` or `*.db` files. Leaving keys blank is safe; NeuroRoute reports unconfigured slots honestly without fabricating responses.
 
 ### 2. Backend Setup & Run
 
 ```powershell
-cd backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-Verify backend health at `http://127.0.0.1:8000/api/v1/health`.
+Interactive OpenAPI docs: `http://127.0.0.1:8000/docs`  
+Health check: `http://127.0.0.1:8000/api/v1/health`
 
 ### 3. Frontend Setup & Run
 
 In a second terminal:
 
 ```powershell
-cd frontend
-npm run dev -- --host 127.0.0.1 --port 5173
+npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173
 ```
 
-Open `http://127.0.0.1:5173` (or `http://localhost:5173`) to inspect live backend health and run model connectivity checks.
+Open `http://127.0.0.1:5173/` in your browser.
 
 ### 4. Run Automated Tests
 
 ```powershell
-# Backend tests
+# Backend tests (39 tests)
 cd backend
-.\.venv\Scripts\python.exe -m pytest
+.\.venv\Scripts\python.exe -m pytest -v
 
-# Frontend tests
+# Frontend tests & build
 cd ..\frontend
 npm test
+npm run build
 ```
 
 ---
@@ -70,7 +76,7 @@ npm test
 
 - [AGENTS.md](./AGENTS.md) — Engineering rules, invariants, security boundaries, and AI session workflow.
 - [PROJECT_SPEC.md](./PROJECT_SPEC.md) — Official problem mapping and system requirements.
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — Component topology, adapter contracts, and boundaries.
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — Component topology, SQLite schema, adapter contracts, and Phase 2 interface.
 - [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) — Phased roadmap toward December 6, 2026 submission.
-- [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md) — Live phase status, test logs, and known gaps.
+- [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md) — Live phase status, test logs, and known limitations.
 - [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) — Attributions for libraries, models, and AI tools.

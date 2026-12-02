@@ -17,3 +17,5 @@ class HealthResponse(BaseModel):
     timestamp: datetime
     configured_slots: int
     total_slots: int
+    database_ready: bool = True
+    registered_components: int = 0

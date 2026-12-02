@@ -2,81 +2,87 @@
 
 ## 1. Architectural Overview
 
-NeuroRoute AI is designed around an adaptive inference control plane separated cleanly from provider-specific model backends and deterministic computational tools.
+NeuroRoute AI separates the adaptive inference control plane from registered deterministic tools, provider-independent model backends, and SQLite telemetry persistence.
 
 ```mermaid
 flowchart TD
-    UI["React + TypeScript Frontend (Vite)"] -->|"HTTP/JSON REST"| API["FastAPI Control Plane"]
-    API --> EST["Complexity & Modality Estimator (Phase 1)"]
-    EST --> DAG["Dynamic DAG Generator & Validator (Phase 1)"]
-    DAG --> EXEC["Async DAG Executor (Phase 1)"]
-    EXEC --> REG["Registered Tool & Adapter Registry"]
-    REG --> ADAPTERS["Provider-Independent Model Adapters (Phase 0)"]
-    REG --> TOOLS["TF-IDF Retriever / Safe Calculator / Vision Prep (Phase 1)"]
-    EXEC --> CONF["Confidence Estimator & Verifier (Phase 2)"]
-    CONF -->|"Low Confidence & Budget Left"| ESC["Bounded Escalation Loop (Phase 2)"]
-    ESC --> DAG
-    CONF -->|"Accepted or Budget Exhausted"| RESP["Final Response + Full Trace"]
-    EXEC --> DB[("SQLite Telemetry Store (Phase 1)")]
+    UI["React + TypeScript Frontend (Vite)"] -->|"HTTP/JSON REST"| API["FastAPI Control Plane (/api/v1)"]
+    API --> EST["Heuristic Complexity Estimator (Phase 1)"]
+    API --> TOOLS["Registered Tools: Calculator / Ingestion / TF-IDF / Vision (Phase 1)"]
+    API --> COMP["Allowlisted Component Registry (Phase 1)"]
+    COMP --> GUARD["Reliability & Free-Tier Guardrails (Phase 1)"]
+    GUARD --> ADAPTERS["Provider-Independent Model Adapters (Phase 0)"]
+    API --> TEL["Telemetry & Token/Cost Accounting Service (Phase 1)"]
+    TEL --> DB[("SQLite WAL Telemetry & Document Store (Phase 1)")]
+    EST --> DAG["Dynamic DAG Planner & Async Executor (Phase 2)"]
+    DAG --> COMP
+    DAG --> CONF["Confidence & Bounded Escalation Loop (Phase 2)"]
     DB --> OPT["Historical Routing Optimizer (Phase 2)"]
-    OPT --> EST
+    OPT --> DAG
 ```
 
-## 2. Repository Module Layout
+## 2. Implemented Module Layout (Through Phase 1)
 
 ```text
 NeuroRoute-AI/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                 # FastAPI entrypoint, CORS, lifespan, routers
+│   │   ├── main.py                     # FastAPI factory, SQLite init, CORS, routers
 │   │   ├── core/
-│   │   │   ├── config.py           # Environment-backed Settings (no hardcoded secrets)
-│   │   │   └── logging.py          # Structured application logging
-│   │   ├── api/
-│   │   │   ├── health.py           # Liveness & dependency status endpoints
-│   │   │   └── models.py           # Model slot status & live connectivity testing
+│   │   │   ├── config.py               # Environment-backed Settings & guardrails
+│   │   │   └── logging.py              # Structured application logging
+│   │   ├── db/
+│   │   │   ├── database.py             # SQLite engine (WAL, foreign_keys, busy_timeout)
+│   │   │   └── models.py               # InferenceRun, ComponentExecution, DocumentRecord, DocumentChunk, VerificationEscalationEvent
 │   │   ├── adapters/
-│   │   │   ├── base.py             # BaseModelAdapter ABC + canonical request/response schemas
-│   │   │   ├── openai_compatible.py# Async REST adapter for Groq/OpenRouter/OpenAI/Ollama v1
-│   │   │   ├── gemini.py           # Async REST adapter for Google Gemini API
-│   │   │   ├── ollama.py           # Async REST adapter for native Ollama API
-│   │   │   └── registry.py         # Resolves role slots (lightweight/advanced/vision/verifier)
-│   │   ├── schemas/                # API request/response Pydantic contracts
-│   │   └── db/                     # SQLite persistence layer (slated for Phase 1)
-│   └── tests/                      # Pytest unit and integration tests
-├── frontend/
-│   ├── src/
-│   │   ├── App.tsx                 # Phase 0 connectivity & health console
-│   │   ├── lib/api.ts              # Typed REST client for FastAPI endpoints
-│   │   └── test/                   # Vitest + React Testing Library suite
-│   └── vite.config.ts
-└── scripts/                        # Developer utility scripts
+│   │   │   ├── base.py                 # BaseModelAdapter ABC, ErrorCategory, TokenUsage (raw + thinking tokens)
+│   │   │   ├── openai_compatible.py    # Async REST adapter for OpenAI-compatible endpoints
+│   │   │   ├── gemini.py               # Async REST adapter for Google Gemini API
+│   │   │   ├── ollama.py               # Async REST adapter for native Ollama API
+│   │   │   └── registry.py             # Slot registry (lightweight/advanced/vision/verifier)
+│   │   ├── components/
+│   │   │   ├── base.py                 # BaseComponent ABC, Descriptor, Timeout/Error wrapper
+│   │   │   ├── registry.py             # Allowlisted ComponentRegistry
+│   │   │   └── model_components.py     # ModelSlotComponent, VerifierModelComponent, registry builder
+│   │   ├── tools/
+│   │   │   ├── calculator.py           # Safe AST-validated deterministic calculator
+│   │   │   ├── ingestion.py            # PDF/TXT parser, validator, chunker, SQLite storage
+│   │   │   ├── retriever.py            # Pure-Python lexical TF-IDF cosine retriever
+│   │   │   └── vision.py               # Bounded PNG/JPEG Pillow validator & vision handler
+│   │   ├── engine/
+│   │   │   └── estimator.py            # Explainable heuristic complexity & modality estimator
+│   │   ├── services/
+│   │   │   ├── reliability.py          # Concurrency semaphore, input caps, safe transient retries
+│   │   │   └── telemetry.py            # Monotonic timing, thinking-token & separated cost accounting
+│   │   ├── api/                        # Health, Models, Components, Tools/Vision, Documents, Complexity, Telemetry
+│   │   └── schemas/                    # Typed Pydantic v2 API contracts
+│   └── tests/                          # Pytest test suite (39 tests)
+└── frontend/                           # React + TypeScript + Vite connectivity console (Phase 0 UI preserved)
 ```
 
-## 3. Provider-Independent Adapter Layer (Implemented in Phase 0)
+## 3. Database Schema (SQLite + SQLAlchemy)
 
-Every LLM or multimodal backend implements `BaseModelAdapter`:
-
-- **`is_configured() -> bool`**: Verifies required endpoint URL, model ID, and credentials (for non-local endpoints) without exposing secrets.
-- **`generate(request: ModelRequest) -> ModelResponse`**: Executes an async model call via `httpx.AsyncClient` with explicit timeout enforcement, recording true wall-clock `latency_ms` and parsed token counts (`prompt_tokens`, `completion_tokens`, `total_tokens`).
-- **`check_connectivity(prompt: str) -> ConnectivityResult`**: Executes a lightweight probe against the configured provider and returns an honest status (`connected`, `unconfigured`, `unreachable`, or `error`) without fabricating responses.
-
-### Supported Model Slots
-| Slot | Intended Role | Default Env Template Mapping |
+| Table | Purpose | Key Fields |
 | :--- | :--- | :--- |
-| `lightweight` | Fast classification & low-complexity responses | `openai_compatible` (Groq `llama-3.1-8b-instant`) |
-| `advanced` | Deep reasoning & escalation target | `openai_compatible` (Groq `llama-3.3-70b-versatile`) |
-| `vision` | Multimodal image inspection | `gemini` (`gemini-2.5-flash`) |
-| `verifier` | Task-specific verification & grounding checks | `gemini` (`gemini-2.5-flash`) |
+| `inference_runs` | Top-level API/workflow execution summary | `id`, `endpoint`, `status`, `complexity_tier`, `complexity_score`, `total_latency_ms`, `total_prompt_tokens`, `total_completion_tokens`, `total_thinking_tokens`, `total_tokens`, `actual_billed_cost_usd`, `estimated_equivalent_cost_usd`, `cost_status` |
+| `component_executions` | Per-component telemetry linked to `inference_runs` | `id`, `run_id`, `component_id`, `component_category`, `provider`, `model_id`, `latency_ms`, `input_tokens`, `output_tokens`, `thinking_tokens`, `provider_total_tokens`, `raw_usage_json`, `cost_status`, `status`, `error_category` |
+| `documents` | Uploaded TXT/PDF document metadata | `id`, `original_filename`, `safe_filename`, `content_type`, `file_size_bytes`, `sha256_hash`, `page_count`, `chunk_count`, `character_count` |
+| `document_chunks` | Overlapping text chunks with page citations | `id`, `document_id`, `chunk_index`, `page_number`, `content`, `char_start`, `char_end`, `token_count` |
+| `verification_escalation_events` | Verification passes & Phase 2 escalation trail | `id`, `run_id`, `event_type`, `stage`, `passed`, `confidence_score`, `from_component_id`, `to_component_id`, `reason` |
 
-All slots are runtime-configurable via `.env` and support `openai_compatible`, `gemini`, or `ollama`.
+SQLite connections enforce `PRAGMA foreign_keys=ON`, `PRAGMA busy_timeout=5000`, and `PRAGMA journal_mode=WAL` (on file-backed DBs).
 
-## 4. Security & Execution Boundaries
+## 4. Registered Computational Components (Allowlisted)
 
-1. **Secret Isolation**: API keys are resolved server-side from environment variables (`Settings`). API responses return only `has_api_key: bool` and masked/empty secret state—never key values.
-2. **SSRF Protection**: Connectivity tests target only server-configured slots (`lightweight`, `advanced`, `vision`, `verifier`), preventing client-supplied arbitrary URL probing.
-3. **Timeout & Resource Guardrails**: HTTP calls enforce `NEUROROUTE_REQUEST_TIMEOUT_SECONDS`. Future DAG execution enforces `NEUROROUTE_MAX_GRAPH_NODES` and `NEUROROUTE_MAX_ESCALATIONS`.
-4. **Future Phase Boundaries**:
-   - **DAG Validation (Phase 1)**: Topological acyclicity check + registered tool/slot allowlist prior to execution.
-   - **Safe Calculator (Phase 1)**: Python `ast` expression evaluator permitting only arithmetic literals, operators, and whitelisted math functions—zero `eval()`/`exec()`.
-   - **Untrusted Input Handling (Phase 1+)**: File size/MIME checks on uploads and sanitized output rendering.
+1. `tool.calculator` (`deterministic_tool`): AST-validated arithmetic evaluator (`+`, `-`, `*`, `/`, `//`, `%`, bounded `**`, safe math functions/constants) with zero `eval()`/`exec()`.
+2. `tool.document_ingestion` (`retrieval`): Validates `.pdf`/`.txt` uploads, extracts pages via `pypdf`/UTF-8 (no OCR), chunks, and stores in SQLite.
+3. `tool.tfidf_retriever` (`retrieval`): Pure-Python lexical TF-IDF cosine similarity ranker (`is_semantic_embedding=False`) with `document_ids` isolation and page citations.
+4. `tool.vision_handler` (`vision`): Pillow PNG/JPEG header, MIME, byte-size, and dimension validator driving the `vision` slot.
+5. `estimator.complexity` (`estimator`): Deterministic rule-based heuristic analyzer (`heuristic_rules_v1`) scoring 8 signals across 5 complexity bands (`trivial_lookup`, `focused_single_tool`, `standard_reasoning`, `compound_multitool`, `deep_multimodal_synthesis`) and identifying compound capabilities.
+6. `model.lightweight`, `model.advanced`, `model.vision` (`model`) & `model.verifier` (`verifier`): Guarded model slot components supporting separate verification passes.
+
+## 5. Telemetry, Reliability & Security Boundaries
+
+- **Token & Cost Honesty**: Preserves raw provider usage (`raw_usage_json`), tracks `thinking_tokens` separately, never assumes `total_tokens == input + output`, and separates `actual_billed_cost_usd` (0.0 on free tier) from `estimated_equivalent_cost_usd` (`None` / `"unknown"` when pricing is not configured).
+- **Free-Tier Protection**: `ModelCallGuard` enforces `asyncio.Semaphore`, prompt length limits, and bounded transient retries (`5xx`/timeout only) while **never retrying HTTP 429 quota exhaustion or 401/403/404 errors**.
+- **Phase 2 Integration Contract**: Phase 2 DAG Planner & Executor will consume `ComponentRegistry` descriptors, `ComplexityEstimatorComponent` outputs, `TelemetryService.record_run(...)`, and `VerificationEscalationEvent` to execute validated multi-node DAGs at `/api/v1/infer`.

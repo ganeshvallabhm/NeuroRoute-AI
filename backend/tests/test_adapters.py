@@ -14,6 +14,7 @@ from app.main import create_app
 
 
 def _isolated_settings(**overrides: object) -> Settings:
+    overrides.setdefault("neuroroute_database_url", "sqlite:///:memory:")
     return Settings(_env_file=None, **overrides)  # type: ignore[arg-type]
 
 

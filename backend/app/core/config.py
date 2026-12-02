@@ -33,8 +33,8 @@ class Settings(BaseSettings):
     # Application & Server
     neuroroute_env: str = "development"
     neuroroute_app_name: str = "NeuroRoute AI"
-    neuroroute_version: str = "0.1.0"
-    neuroroute_phase: str = "Phase 0: Foundation & Connectivity"
+    neuroroute_version: str = "0.2.0"
+    neuroroute_phase: str = "Phase 1: Core Components, Estimator & Telemetry"
     neuroroute_api_prefix: str = "/api/v1"
     neuroroute_backend_host: str = "127.0.0.1"
     neuroroute_backend_port: int = 8000
@@ -46,10 +46,21 @@ class Settings(BaseSettings):
     )
     neuroroute_database_url: str = "sqlite:///./neuroroute.db"
 
-    # Execution Guardrails
+    # Execution Guardrails, Reliability & Cost Accounting
     neuroroute_request_timeout_seconds: float = Field(default=30.0, gt=0.0, le=120.0)
     neuroroute_max_escalations: int = Field(default=2, ge=0, le=5)
     neuroroute_max_graph_nodes: int = Field(default=12, ge=1, le=50)
+    neuroroute_max_transient_retries: int = Field(default=1, ge=0, le=3)
+    neuroroute_retry_backoff_seconds: float = Field(default=0.75, ge=0.0, le=10.0)
+    neuroroute_max_concurrent_model_calls: int = Field(default=4, ge=1, le=32)
+    neuroroute_max_prompt_chars: int = Field(default=8000, ge=100, le=100000)
+    neuroroute_max_upload_bytes: int = Field(default=5 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    neuroroute_max_pdf_pages: int = Field(default=50, ge=1, le=500)
+    neuroroute_max_image_bytes: int = Field(default=4 * 1024 * 1024, ge=1024, le=20 * 1024 * 1024)
+    neuroroute_max_image_dimension: int = Field(default=4096, ge=64, le=16384)
+    neuroroute_max_image_pixels: int = Field(default=16_000_000, ge=1024, le=100_000_000)
+    neuroroute_billing_mode: Literal["free_tier", "paid", "unknown"] = "free_tier"
+    neuroroute_model_pricing_json: str = "{}"
 
     # Provider Credentials (Optional; loaded safely as SecretStr)
     groq_api_key: SecretStr | None = None

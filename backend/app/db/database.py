@@ -1,0 +1,80 @@
+"""SQLAlchemy SQLite engine configuration, PRAGMA safeguards, and session helpers."""
+
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+
+class Base(DeclarativeBase):
+    """Declarative base class for NeuroRoute SQLite ORM models."""
+
+
+def _is_memory_sqlite(database_url: str) -> bool:
+    return database_url in {"sqlite://", "sqlite:///:memory:"} or ":memory:" in database_url
+
+
+def _ensure_sqlite_parent_dir(database_url: str) -> None:
+    if not database_url.startswith("sqlite:///") or _is_memory_sqlite(database_url):
+        return
+    raw_path = database_url.removeprefix("sqlite:///")
+    db_path = Path(raw_path)
+    if db_path.parent and str(db_path.parent) not in {".", ""}:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+
+
+def create_db_engine(database_url: str) -> Engine:
+    """Create a SQLite-safe SQLAlchemy Engine with WAL and busy_timeout safeguards."""
+    _ensure_sqlite_parent_dir(database_url)
+    is_memory = _is_memory_sqlite(database_url)
+
+    kwargs: dict[str, Any] = {"future": True}
+    if database_url.startswith("sqlite"):
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 15}
+        if is_memory:
+            kwargs["poolclass"] = StaticPool
+
+    engine = create_engine(database_url, **kwargs)
+
+    if database_url.startswith("sqlite"):
+
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_pragmas(dbapi_connection: Any, _connection_record: Any) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            if not is_memory:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.close()
+
+    return engine
+
+
+def create_session_factory(engine: Engine) -> sessionmaker[Session]:
+    """Create a configured SQLAlchemy Session factory bound to the given engine."""
+    return sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def init_db(engine: Engine) -> None:
+    """Create all database tables idempotently."""
+    from app.db import models  # noqa: F401  # Ensure ORM models register on Base.metadata
+
+    Base.metadata.create_all(bind=engine)
+
+
+@contextmanager
+def session_scope(session_factory: sessionmaker[Session]) -> Iterator[Session]:
+    """Provide a transactional SQLAlchemy session scope with automatic rollback."""
+    session = session_factory()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()

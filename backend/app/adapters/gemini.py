@@ -103,10 +103,13 @@ class GeminiAdapter(BaseModelAdapter):
             raise AdapterError("Gemini candidate contained empty text output.", kind="error")
 
         raw_usage = data.get("usageMetadata") if isinstance(data.get("usageMetadata"), dict) else {}
+        thinking_tokens = raw_usage.get("thoughtsTokenCount")
         usage = TokenUsage(
             prompt_tokens=raw_usage.get("promptTokenCount"),
             completion_tokens=raw_usage.get("candidatesTokenCount"),
+            thinking_tokens=thinking_tokens if isinstance(thinking_tokens, int) else None,
             total_tokens=raw_usage.get("totalTokenCount"),
+            raw_usage=raw_usage or None,
         )
 
         return ModelResponse(

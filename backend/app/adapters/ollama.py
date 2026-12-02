@@ -70,11 +70,26 @@ class OllamaAdapter(BaseModelAdapter):
         if isinstance(prompt_tokens, int) or isinstance(completion_tokens, int):
             total_tokens = (prompt_tokens or 0) + (completion_tokens or 0)
 
+        raw_usage = {
+            k: data[k]
+            for k in (
+                "prompt_eval_count",
+                "eval_count",
+                "total_duration",
+                "load_duration",
+                "eval_duration",
+            )
+            if k in data
+        }
         usage = TokenUsage(
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total_tokens,
+            raw_usage=raw_usage or None,
+            actual_billed_cost_usd=0.0,
+            estimated_equivalent_cost_usd=0.0,
             estimated_cost_usd=0.0,
+            cost_status="free_tier",
         )
 
         return ModelResponse(

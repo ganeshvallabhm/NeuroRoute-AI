@@ -12,6 +12,17 @@ from pydantic import BaseModel, Field
 from app.core.config import ModelSlotName, ProviderKind
 
 ConnectivityStatus = Literal["connected", "unconfigured", "unreachable", "error"]
+ErrorCategory = Literal[
+    "unconfigured",
+    "rate_limited",
+    "timeout",
+    "unreachable",
+    "auth_error",
+    "model_unavailable",
+    "provider_error",
+    "invalid_input",
+]
+CostStatus = Literal["free_tier", "estimated", "unknown", "not_applicable"]
 
 
 class ModelMessage(BaseModel):
@@ -33,12 +44,17 @@ class ModelRequest(BaseModel):
 
 
 class TokenUsage(BaseModel):
-    """Observed token usage and optional cost metadata (never fabricated)."""
+    """Observed token usage and separated cost metadata (never fabricated)."""
 
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
+    thinking_tokens: int | None = None
     total_tokens: int | None = None
+    raw_usage: dict[str, Any] | None = None
+    actual_billed_cost_usd: float | None = None
+    estimated_equivalent_cost_usd: float | None = None
     estimated_cost_usd: float | None = None
+    cost_status: CostStatus = "unknown"
 
 
 class ModelResponse(BaseModel):
@@ -77,12 +93,21 @@ class AdapterError(Exception):
         message: str,
         *,
         kind: Literal["unconfigured", "unreachable", "error"] = "error",
+        error_category: ErrorCategory | None = None,
         status_code: int | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.kind = kind
         self.status_code = status_code
+        if error_category is not None:
+            self.error_category = error_category
+        elif kind == "unconfigured":
+            self.error_category = "unconfigured"
+        elif kind == "unreachable":
+            self.error_category = "unreachable"
+        else:
+            self.error_category = "provider_error"
 
 
 def is_local_url(url: str) -> bool:
@@ -147,11 +172,13 @@ class BaseModelAdapter(ABC):
             raise AdapterError(
                 f"Request timed out after {effective_timeout:.1f}s.",
                 kind="unreachable",
+                error_category="timeout",
             ) from exc
         except httpx.RequestError as exc:
             raise AdapterError(
                 f"Network connection failed ({exc.__class__.__name__}).",
                 kind="unreachable",
+                error_category="unreachable",
             ) from exc
 
         elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
@@ -159,9 +186,17 @@ class BaseModelAdapter(ABC):
         if response.status_code >= 400:
             snippet = response.text.strip().replace("\n", " ")[:240]
             detail = f" ({snippet})" if snippet else ""
+            category: ErrorCategory = "provider_error"
+            if response.status_code == 429:
+                category = "rate_limited"
+            elif response.status_code in {401, 403}:
+                category = "auth_error"
+            elif response.status_code in {404, 503}:
+                category = "model_unavailable"
             raise AdapterError(
                 f"Provider returned HTTP {response.status_code}{detail}",
                 kind="error",
+                error_category=category,
                 status_code=response.status_code,
             )
 

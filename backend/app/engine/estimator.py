@@ -1,0 +1,495 @@
+"""Explainable deterministic heuristic complexity and modality estimator."""
+
+import re
+import time
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from app.components.base import BaseComponent
+
+ComplexityBand = Literal[
+    "trivial_lookup",
+    "focused_single_tool",
+    "standard_reasoning",
+    "compound_multitool",
+    "deep_multimodal_synthesis",
+]
+
+_ARITHMETIC_EXPR_RE = re.compile(
+    r"(?:\b(?:sqrt|pow|abs|round|min|max|floor|ceil|log|log10|exp)\s*\([^)]+\))"
+    r"|(?:\(?\s*-?\d+(?:\.\d+)?\s*(?:[+\-*/%]|\*\*|//)\s*-?\d+(?:\.\d+)?(?:\s*(?:[+\-*/%]|\*\*|//)\s*-?\d+(?:\.\d+)?)*\s*\)?)"
+)
+_MATH_KEYWORDS = frozenset(
+    {
+        "calculate",
+        "compute",
+        "multiply",
+        "divide",
+        "subtract",
+        "sum",
+        "total",
+        "percentage",
+        "percent",
+        "ratio",
+        "average",
+        "mean",
+        "arithmetic",
+        "equation",
+        "square root",
+    }
+)
+_DOC_KEYWORDS = frozenset(
+    {
+        "document",
+        "documents",
+        "uploaded",
+        "file",
+        "pdf",
+        "txt",
+        "report",
+        "manual",
+        "policy",
+        "passage",
+        "section",
+        "according to",
+        "based on the",
+        "in the text",
+        "cite",
+        "citation",
+        "source",
+    }
+)
+_VISION_KEYWORDS = frozenset(
+    {
+        "image",
+        "photo",
+        "picture",
+        "screenshot",
+        "diagram",
+        "chart",
+        "figure",
+        "visual",
+        "shown in",
+    }
+)
+_STRUCTURED_KEYWORDS = frozenset(
+    {
+        "json",
+        "yaml",
+        "csv",
+        "table",
+        "markdown table",
+        "schema",
+        "bullet",
+        "bullets",
+        "numbered list",
+        "structured",
+    }
+)
+_REASONING_KEYWORDS = frozenset(
+    {
+        "compare",
+        "contrast",
+        "trade-off",
+        "tradeoff",
+        "analyze",
+        "analyse",
+        "synthesize",
+        "evaluate",
+        "step by step",
+        "step-by-step",
+        "explain why",
+        "justify",
+        "pros and cons",
+        "architecture",
+        "derive",
+    }
+)
+_VERIFICATION_KEYWORDS = frozenset(
+    {
+        "verify",
+        "double-check",
+        "double check",
+        "fact-check",
+        "fact check",
+        "prove",
+        "validate",
+        "audit",
+        "accurate",
+        "exact",
+    }
+)
+_AMBIGUOUS_PRONOUNS = frozenset({"it", "this", "that", "they", "them", "these", "those"})
+
+
+class DecisionFactor(BaseModel):
+    """Single explainable heuristic rule contribution."""
+
+    signal: str
+    matched: bool
+    weight: float
+    explanation: str
+
+
+class ComplexityAnalysisInput(BaseModel):
+    """Input schema for heuristic request complexity and modality estimation."""
+
+    query: str = Field(min_length=1, max_length=8000)
+    has_image: bool = False
+    document_ids: list[str] | None = Field(default=None, max_length=50)
+    available_document_count: int = Field(default=0, ge=0)
+    require_structured_output: bool | None = None
+
+
+class ComplexityAnalysisOutput(BaseModel):
+    """Structured explainable complexity and capability analysis result."""
+
+    query: str
+    estimator_type: Literal["heuristic_rules_v1"] = "heuristic_rules_v1"
+    is_trained_ml_model: bool = False
+    complexity_score: float = Field(ge=0.0, le=1.0)
+    complexity_band: ComplexityBand
+    detected_task_types: list[str]
+    required_capabilities: list[str]
+    suggested_components: list[str]
+    extracted_math_expression: str | None = None
+    verification_required: bool
+    verification_reasons: list[str]
+    ambiguity_detected: bool
+    structured_output_requested: bool
+    available_document_count: int
+    decision_factors: list[DecisionFactor]
+    known_limitations: list[str]
+    duration_ms: float
+
+
+def _contains_any_phrase(lower_text: str, phrases: frozenset[str]) -> list[str]:
+    hits: list[str] = []
+    for phrase in sorted(phrases):
+        if " " in phrase or "-" in phrase:
+            if phrase in lower_text:
+                hits.append(phrase)
+        elif re.search(rf"\b{re.escape(phrase)}\b", lower_text):
+            hits.append(phrase)
+    return hits
+
+
+def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAnalysisOutput:
+    """Analyze query complexity, modality, tools, and verification via deterministic rules."""
+    start = time.monotonic()
+    text = parsed.query.strip()
+    lower = text.lower()
+    words = re.findall(r"[a-zA-Z0-9_]+", lower)
+    word_count = len(words)
+    char_count = len(text)
+    question_marks = text.count("?")
+
+    factors: list[DecisionFactor] = []
+    score = 0.05  # Base score
+
+    # 1. Query length & multi-clause indicators
+    length_weight = 0.0
+    if word_count >= 35 or char_count >= 220:
+        length_weight = 0.18
+        length_msg = f"Long query ({word_count} words, {char_count} chars) suggests multi-part intent."
+    elif word_count >= 14 or char_count >= 85:
+        length_weight = 0.08
+        length_msg = f"Moderate query length ({word_count} words)."
+    else:
+        length_msg = f"Short query ({word_count} words)."
+    score += length_weight
+    factors.append(
+        DecisionFactor(
+            signal="query_length",
+            matched=length_weight > 0,
+            weight=length_weight,
+            explanation=length_msg,
+        )
+    )
+
+    # 2. Mathematical intent & candidate expression extraction
+    expr_match = _ARITHMETIC_EXPR_RE.search(text)
+    extracted_expr = expr_match.group(0).strip() if expr_match else None
+    math_hits = _contains_any_phrase(lower, _MATH_KEYWORDS)
+    math_needed = bool(extracted_expr or math_hits)
+    math_weight = 0.16 if extracted_expr else (0.12 if math_hits else 0.0)
+    score += math_weight
+    factors.append(
+        DecisionFactor(
+            signal="mathematical_intent",
+            matched=math_needed,
+            weight=math_weight,
+            explanation=(
+                f"Detected arithmetic expression '{extracted_expr}'."
+                if extracted_expr
+                else (
+                    f"Detected math terms: {', '.join(math_hits)}."
+                    if math_hits
+                    else "No explicit mathematical operators or calculation keywords detected."
+                )
+            ),
+        )
+    )
+
+    # 3. Document-grounding intent & available uploaded documents
+    doc_hits = _contains_any_phrase(lower, _DOC_KEYWORDS)
+    has_explicit_doc_ids = bool(parsed.document_ids)
+    docs_available = parsed.available_document_count > 0 or has_explicit_doc_ids
+    doc_needed = has_explicit_doc_ids or bool(doc_hits)
+    doc_weight = 0.22 if (doc_needed and docs_available) else (0.14 if doc_needed else 0.0)
+    score += doc_weight
+    factors.append(
+        DecisionFactor(
+            signal="document_grounding",
+            matched=doc_needed,
+            weight=doc_weight,
+            explanation=(
+                f"Document grounding indicated (explicit_ids={has_explicit_doc_ids}, "
+                f"keywords={doc_hits}, available_docs={parsed.available_document_count})."
+                if doc_needed
+                else f"No document grounding requested (available_docs={parsed.available_document_count})."
+            ),
+        )
+    )
+
+    # 4. Vision modality
+    vision_hits = _contains_any_phrase(lower, _VISION_KEYWORDS)
+    vision_needed = parsed.has_image or bool(vision_hits)
+    vision_weight = 0.24 if parsed.has_image else (0.12 if vision_hits else 0.0)
+    score += vision_weight
+    factors.append(
+        DecisionFactor(
+            signal="vision_modality",
+            matched=vision_needed,
+            weight=vision_weight,
+            explanation=(
+                "Image input attached; vision processing required."
+                if parsed.has_image
+                else (
+                    f"Visual reference keywords detected ({', '.join(vision_hits)}) without image attachment."
+                    if vision_hits
+                    else "Text-only request (no image input)."
+                )
+            ),
+        )
+    )
+
+    # 5. Structured output formatting
+    struct_hits = _contains_any_phrase(lower, _STRUCTURED_KEYWORDS)
+    structured_requested = (
+        bool(parsed.require_structured_output)
+        if parsed.require_structured_output is not None
+        else bool(struct_hits)
+    )
+    struct_weight = 0.10 if structured_requested else 0.0
+    score += struct_weight
+    factors.append(
+        DecisionFactor(
+            signal="structured_output",
+            matched=structured_requested,
+            weight=struct_weight,
+            explanation=(
+                f"Structured output requested ({', '.join(struct_hits) or 'explicit flag'})."
+                if structured_requested
+                else "Free-form natural language response acceptable."
+            ),
+        )
+    )
+
+    # 6. Multi-step reasoning indicators
+    reasoning_hits = _contains_any_phrase(lower, _REASONING_KEYWORDS)
+    multi_clause = question_marks > 1 or (" and " in lower and word_count >= 10)
+    reasoning_needed = bool(reasoning_hits) or multi_clause
+    reasoning_weight = 0.22 if reasoning_hits else (0.10 if multi_clause else 0.0)
+    score += reasoning_weight
+    factors.append(
+        DecisionFactor(
+            signal="multi_step_reasoning",
+            matched=reasoning_needed,
+            weight=reasoning_weight,
+            explanation=(
+                f"Reasoning indicators matched: {', '.join(reasoning_hits) or 'multi-clause query'}."
+                if reasoning_needed
+                else "Single-hop direct query."
+            ),
+        )
+    )
+
+    # 7. Ambiguity detection
+    pronoun_hits = [w for w in words if w in _AMBIGUOUS_PRONOUNS]
+    ambiguity_detected = (
+        word_count <= 4
+        and not math_needed
+        and not parsed.has_image
+        and not has_explicit_doc_ids
+        and (bool(pronoun_hits) or word_count <= 2)
+    )
+    factors.append(
+        DecisionFactor(
+            signal="ambiguity",
+            matched=ambiguity_detected,
+            weight=0.05 if ambiguity_detected else 0.0,
+            explanation=(
+                "Very brief or pronoun-dependent query may require clarification or verification."
+                if ambiguity_detected
+                else "Query intent is sufficiently explicit."
+            ),
+        )
+    )
+    if ambiguity_detected:
+        score += 0.05
+
+    # 8. Verification requirements
+    verify_hits = _contains_any_phrase(lower, _VERIFICATION_KEYWORDS)
+    verification_reasons: list[str] = []
+    if verify_hits:
+        verification_reasons.append(f"Explicit verification terms: {', '.join(verify_hits)}")
+    if doc_needed:
+        verification_reasons.append("Document-grounded answers require source consistency checking.")
+    if math_needed and (doc_needed or reasoning_needed):
+        verification_reasons.append("Compound calculation/synthesis benefits from verification.")
+    if reasoning_hits:
+        verification_reasons.append("Multi-step reasoning carries elevated hallucination risk.")
+    if structured_requested:
+        verification_reasons.append("Structured output requires format constraint checking.")
+    verification_required = len(verification_reasons) > 0
+    if verification_required:
+        score += 0.08
+    factors.append(
+        DecisionFactor(
+            signal="verification_requirement",
+            matched=verification_required,
+            weight=0.08 if verification_required else 0.0,
+            explanation=(
+                "; ".join(verification_reasons)
+                if verification_required
+                else "Low-risk factual query does not strictly require separate verification."
+            ),
+        )
+    )
+
+    clamped_score = round(min(1.0, max(0.0, score)), 4)
+
+    # Task types, capabilities, and suggested components
+    task_types: list[str] = []
+    capabilities: list[str] = []
+    components: list[str] = []
+
+    if parsed.has_image:
+        task_types.append("vision_analysis")
+        capabilities.append("multimodal_vision")
+        components.append("tool.vision_handler")
+    elif vision_hits:
+        task_types.append("vision_referenced_missing_image")
+        capabilities.append("multimodal_vision")
+
+    if doc_needed:
+        task_types.append("document_grounding")
+        capabilities.append("lexical_retrieval")
+        components.append("tool.tfidf_retriever")
+
+    if math_needed:
+        task_types.append("arithmetic_calculation")
+        capabilities.append("deterministic_arithmetic")
+        components.append("tool.calculator")
+
+    if reasoning_needed:
+        task_types.append("multi_step_reasoning")
+        capabilities.append("reasoning_llm")
+    elif not task_types:
+        task_types.append("simple_factual_qa")
+        capabilities.append("fast_inference")
+
+    if structured_requested:
+        task_types.append("structured_formatting")
+        capabilities.append("structured_output")
+
+    if ambiguity_detected:
+        task_types.append("underspecified_query")
+
+    # Select model synthesis component if non-trivial or synthesis needed
+    pure_deterministic_math = (
+        extracted_expr is not None
+        and not doc_needed
+        and not parsed.has_image
+        and not reasoning_needed
+        and not structured_requested
+        and word_count <= 12
+    )
+    if not pure_deterministic_math and not parsed.has_image:
+        if reasoning_needed or (doc_needed and math_needed) or clamped_score >= 0.45:
+            components.append("model.advanced")
+        else:
+            components.append("model.lightweight")
+
+    if verification_required:
+        capabilities.append("verification")
+        components.append("model.verifier")
+
+    # Deduplicate preserving order
+    suggested_components = list(dict.fromkeys(components))
+
+    # Granular 5-band classification (more expressive than 3 buckets)
+    active_tool_modes = sum([bool(doc_needed), bool(math_needed), bool(parsed.has_image)])
+    if parsed.has_image and (doc_needed or math_needed or reasoning_needed):
+        band: ComplexityBand = "deep_multimodal_synthesis"
+    elif active_tool_modes >= 2:
+        band = "compound_multitool"
+    elif reasoning_needed or clamped_score >= 0.48:
+        band = "standard_reasoning"
+    elif active_tool_modes == 1 or structured_requested:
+        band = "focused_single_tool"
+    else:
+        band = "trivial_lookup"
+
+    elapsed_ms = round((time.monotonic() - start) * 1000.0, 4)
+
+    return ComplexityAnalysisOutput(
+        query=text,
+        complexity_score=clamped_score,
+        complexity_band=band,
+        detected_task_types=task_types,
+        required_capabilities=list(dict.fromkeys(capabilities)),
+        suggested_components=suggested_components,
+        extracted_math_expression=extracted_expr,
+        verification_required=verification_required,
+        verification_reasons=verification_reasons,
+        ambiguity_detected=ambiguity_detected,
+        structured_output_requested=structured_requested,
+        available_document_count=parsed.available_document_count,
+        decision_factors=factors,
+        known_limitations=[
+            "Deterministic rule/keyword heuristic (not a trained ML classifier); "
+            "worded math problems without operators or keywords (e.g., 'half a dozen pairs') "
+            "may not trigger arithmetic extraction.",
+            "Document grounding relies on explicit document_ids or lexical cues rather than "
+            "semantic intent matching.",
+            "Ambiguity detection is length/pronoun-based and cannot evaluate domain nuance.",
+        ],
+        duration_ms=elapsed_ms,
+    )
+
+
+class ComplexityEstimatorComponent(BaseComponent):
+    """Allowlisted deterministic heuristic complexity & modality estimator."""
+
+    component_id = "estimator.complexity"
+    category = "estimator"
+    name = "Heuristic Complexity & Modality Estimator"
+    description = (
+        "Deterministic rule-based analyzer identifying complexity score/band, math, "
+        "document-grounding, vision, structured output, reasoning, and verification needs."
+    )
+    capabilities = ["complexity_estimation", "compound_intent_detection", "no_llm"]
+    input_model = ComplexityAnalysisInput
+    output_model = ComplexityAnalysisOutput
+    uses_llm = False
+
+    def __init__(self, *, timeout_seconds: float = 2.0) -> None:
+        super().__init__(timeout_seconds=timeout_seconds)
+
+    async def _run(self, parsed_input: BaseModel) -> tuple[BaseModel, dict[str, Any]]:
+        assert isinstance(parsed_input, ComplexityAnalysisInput)
+        output = analyze_request_complexity(parsed_input)
+        return output, {"is_model_call": False}

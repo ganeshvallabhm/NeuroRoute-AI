@@ -33,7 +33,11 @@ frontend/coverage/
 
 # Databases, Uploads, Logs & Runtime Data
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.sqlite3
 data/
 logs/

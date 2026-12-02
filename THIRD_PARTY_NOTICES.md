@@ -13,6 +13,10 @@ This document discloses third-party open-source packages, model providers/IDs, a
 | pydantic-settings | 2.16.3 | Environment configuration | MIT License |
 | httpx | 0.29.0 | Async HTTP client for model adapters | BSD-3-Clause License |
 | python-dotenv | 1.2.4 | `.env` file loading support | BSD-3-Clause License |
+| SQLAlchemy | 2.1.9 | Lightweight SQLite ORM and transaction management | MIT License |
+| pypdf | 5.9.0 | Lightweight pure-Python PDF text extraction | BSD-3-Clause License |
+| Pillow | 11.3.0 | PNG/JPEG format, integrity, and dimension validation | HPND License |
+| python-multipart | 0.0.34 | FastAPI multipart file upload parsing | Apache-2.0 License |
 | Pytest | 8.4.2 | Backend unit and integration testing | MIT License |
 | pytest-asyncio | 0.26.0 | Async test support for Pytest | Apache-2.0 License |
 
