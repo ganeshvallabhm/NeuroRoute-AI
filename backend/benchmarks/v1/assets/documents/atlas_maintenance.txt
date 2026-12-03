@@ -1,0 +1,3 @@
+Atlas Field Service Plan
+
+The inspection interval is 90 days for each active pump. Each service team receives 8 service kits before a scheduled visit. The current maintenance cycle schedules 3 teams. The kits contain seals, fasteners, and one paper inspection checklist. This synthetic note is prepared solely for NeuroRoute benchmark evaluation.

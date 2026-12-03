@@ -66,3 +66,16 @@ Target Hackathon Submission Deadline: **December 6, 2026**
   - Expose benchmark runner & comparison view in backend + UI with honest trade-off analysis.
   - Run browser-based end-to-end integration verification, full regression suite, security audit, and finalize `README.md` + demo walkthrough before December 6, 2026.
 - **Exit Gate**: All tests green, measured benchmark results documented honestly, ready for SpectoV National Hackathon 2026 submission.
+
+## Phase 5A: Benchmark Dataset and Evaluation Engine
+
+### Checkpoint 1: Dataset and Offline Evaluation Engine (Completed)
+- Add versioned full and smoke evaluation suites with original arithmetic, factual, document, compound, JSON, and vision cases.
+- Include local synthetic source documents and compact vision images; validate dataset shape and referenced assets before use.
+- Implement deterministic graders and metric aggregation that preserve missing measurements rather than presenting fabricated zeroes.
+- Validate the benchmark layer with focused backend tests and make no provider calls.
+- **Observed**: 20 full-suite cases in the required category distribution, 6 smoke cases, and 7 focused tests passing. No benchmark executions or comparative results are claimed.
+
+### Checkpoint 2: Execution Integration (Next)
+- Execute the versioned suite against the adaptive pipeline and fixed baselines using mocked providers for automated tests.
+- Capture actual run status and provider-reported latency, model-call, token, and cost measurements; keep unavailable metrics explicitly unknown.

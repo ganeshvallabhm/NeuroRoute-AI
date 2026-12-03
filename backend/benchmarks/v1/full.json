@@ -1,0 +1,146 @@
+{
+  "dataset_id": "neuroroute-evaluation",
+  "version": "1.0.0",
+  "suite": "full",
+  "cases": [
+    {
+      "case_id": "arith-001",
+      "category": "arithmetic",
+      "query": "Calculate 247 * 36.",
+      "numeric_answer": "8892"
+    },
+    {
+      "case_id": "arith-002",
+      "category": "arithmetic",
+      "query": "What is (18 + 7) * 4?",
+      "numeric_answer": "100"
+    },
+    {
+      "case_id": "arith-003",
+      "category": "arithmetic",
+      "query": "Divide 144 by 12.",
+      "numeric_answer": "12"
+    },
+    {
+      "case_id": "arith-004",
+      "category": "arithmetic",
+      "query": "Add 1,250 and 375.",
+      "numeric_answer": "1625"
+    },
+    {
+      "case_id": "arith-005",
+      "category": "arithmetic",
+      "query": "What is 2.5 multiplied by 8?",
+      "numeric_answer": "20"
+    },
+    {
+      "case_id": "fact-001",
+      "category": "factual",
+      "query": "What is the capital of Portugal?",
+      "accepted_answers": ["Lisbon"]
+    },
+    {
+      "case_id": "fact-002",
+      "category": "factual",
+      "query": "At sea level, what is the boiling point of pure water in Celsius?",
+      "accepted_answers": ["100 degrees Celsius", "100°C", "100 C"]
+    },
+    {
+      "case_id": "fact-003",
+      "category": "factual",
+      "query": "What is the highest mountain above sea level?",
+      "accepted_answers": ["Mount Everest", "Everest"]
+    },
+    {
+      "case_id": "fact-004",
+      "category": "factual",
+      "query": "What is the chemical symbol for silver?",
+      "accepted_answers": ["Ag"]
+    },
+    {
+      "case_id": "doc-001",
+      "category": "document",
+      "query": "According to the Atlas maintenance note, what is the inspection interval?",
+      "accepted_answers": ["every 90 days", "90 days"],
+      "evidence_phrases": ["inspection interval is 90 days"],
+      "documents": ["assets/documents/atlas_maintenance.txt"]
+    },
+    {
+      "case_id": "doc-002",
+      "category": "document",
+      "query": "According to the coastal energy brief, how many storage modules are installed?",
+      "accepted_answers": ["12 modules", "twelve modules"],
+      "evidence_phrases": ["twelve storage modules"],
+      "documents": ["assets/documents/coastal_energy.txt"]
+    },
+    {
+      "case_id": "doc-003",
+      "category": "document",
+      "query": "According to the library policy, when does the reading room close on weekdays?",
+      "accepted_answers": ["6 pm", "18:00", "6:00 pm"],
+      "evidence_phrases": ["closes at 6:00 pm on weekdays"],
+      "documents": ["assets/documents/library_policy.txt"]
+    },
+    {
+      "case_id": "doc-004",
+      "category": "document",
+      "query": "According to the greenhouse log, what target humidity is used for seedlings?",
+      "accepted_answers": ["65 percent", "65%"],
+      "evidence_phrases": ["seedling humidity target is 65 percent"],
+      "documents": ["assets/documents/greenhouse_log.txt"]
+    },
+    {
+      "case_id": "comp-001",
+      "category": "compound",
+      "query": "The Atlas plan has 8 service kits per team. If 3 teams are scheduled, how many kits are needed? Cite the plan details.",
+      "numeric_answer": "24",
+      "required_answer_phrases": ["kits"],
+      "evidence_phrases": ["8 service kits per team", "3 teams"],
+      "documents": ["assets/documents/atlas_maintenance.txt"]
+    },
+    {
+      "case_id": "comp-002",
+      "category": "compound",
+      "query": "The coastal brief says each rack stores 14 cells and 5 racks are in service. How many cells are available? Cite the brief.",
+      "numeric_answer": "70",
+      "required_answer_phrases": ["cells"],
+      "evidence_phrases": ["14 cells per rack", "5 racks"],
+      "documents": ["assets/documents/coastal_energy.txt"]
+    },
+    {
+      "case_id": "comp-003",
+      "category": "compound",
+      "query": "The greenhouse log records 9 trays with 6 seedlings each. If 2 trays are moved outside, how many seedlings remain in the greenhouse? Cite the log.",
+      "numeric_answer": "42",
+      "required_answer_phrases": ["seedlings remain"],
+      "evidence_phrases": ["9 trays", "6 seedlings in each tray", "two trays are moved outside"],
+      "documents": ["assets/documents/greenhouse_log.txt"]
+    },
+    {
+      "case_id": "json-001",
+      "category": "json",
+      "query": "Return exactly this JSON object for a deterministic multiplication request: {\"route\":\"calculator\",\"requires_model\":false}.",
+      "expected_json": {"route": "calculator", "requires_model": false}
+    },
+    {
+      "case_id": "json-002",
+      "category": "json",
+      "query": "Return JSON with keys \"status\" and \"retries\" for a ready request with zero retries. Use status \"ready\" and integer retries 0.",
+      "expected_json": {"status": "ready", "retries": 0}
+    },
+    {
+      "case_id": "vision-001",
+      "category": "vision",
+      "query": "Identify the main shape and its color.",
+      "accepted_answers": ["red triangle"],
+      "image": "assets/vision/red_triangle.png"
+    },
+    {
+      "case_id": "vision-002",
+      "category": "vision",
+      "query": "Identify the main shape and its color.",
+      "accepted_answers": ["blue circle"],
+      "image": "assets/vision/blue_circle.png"
+    }
+  ]
+}

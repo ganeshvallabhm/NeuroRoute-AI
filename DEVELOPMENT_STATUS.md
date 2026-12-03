@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-03 (Phase 4C final verification completed)
-**Current Phase**: Phase 4 — Lovable UI integration (**Implementation and QA complete; visual approval pending before merge**)
+**Last Updated**: 2026-12-03 (Phase 5A Checkpoint 1 completed)
+**Current Phase**: Phase 5A — Benchmark Dataset and Evaluation Engine (**Checkpoint 1 complete; no benchmark runs performed**)
 
 ---
 
@@ -111,6 +111,21 @@
 - Backend and Vite servers are running at the local URLs listed above. No benchmark was run; no benchmark metrics are claimed.
 - Git integration remains blocked on explicit visual approval. The integration branch has not been merged or pushed to `main`.
 
-## Readiness for Benchmarking
+## Phase 5A — Benchmark Dataset and Evaluation Engine
 
-Frontend implementation, cleanup, and regression verification are complete. The project is ready to begin benchmark-suite work after visual approval and the separately planned benchmark implementation; measured adaptive-vs-fixed results remain unavailable.
+### Checkpoint 1: Dataset and Offline Evaluation Engine
+
+- Added versioned `1.0.0` full evaluation dataset with 20 original cases: 5 arithmetic, 4 factual, 4 document-grounded, 3 compound reasoning, 2 JSON, and 2 vision.
+- Added a separate six-case smoke dataset with one case per category. Both suites validate case identifiers, grading requirements, category counts, and local asset paths before use.
+- Added four original synthetic text documents and two generated 48x48 PNG test images. The assets are small, local, and do not require provider access.
+- Added offline objective grading for normalized numeric values, accepted factual answers, document evidence phrases, compound numeric/evidence checks, exact JSON structures, and labeled vision answers. Failed execution states and missing answers cannot score as correct.
+- Added aggregate accuracy, completion rate, median and nearest-rank P95 latency, model-call and token totals, and model-call cost coverage. Missing telemetry remains `null` at aggregate level where a complete total cannot be supported; coverage counts are provided.
+- Added backend tests for suite counts/assets, invalid case definitions, all grading categories, incorrect/missing evidence, malformed JSON, failed executions, percentile aggregation, and missing telemetry.
+- Focused test result: `7 passed` (backend `.venv`; no skipped tests).
+- Full backend regression: `68 passed, 1 warning in 3.50s`; warning is the existing Starlette `TestClient`/httpx deprecation notice. No tests were skipped.
+- No real Gemini calls were made; benchmark cases were not executed and no performance results are claimed. Frontend suites/build were not rerun because no frontend code changed.
+- No dependencies, production APIs, database tables, frontend files, or model configuration changed. `THIRD_PARTY_NOTICES.md` required no change.
+
+### Checkpoint 1 Readiness
+
+**Ready for Checkpoint 2: benchmark execution integration.** Dataset and grading are implemented, but baseline/adaptive runs, provider-backed execution, and comparative results remain unimplemented. Git merge remains gated on explicit visual approval.

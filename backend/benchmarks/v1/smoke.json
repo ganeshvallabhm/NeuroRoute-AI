@@ -1,0 +1,49 @@
+{
+  "dataset_id": "neuroroute-smoke",
+  "version": "1.0.0",
+  "suite": "smoke",
+  "cases": [
+    {
+      "case_id": "smoke-arithmetic",
+      "category": "arithmetic",
+      "query": "Calculate 247 * 36.",
+      "numeric_answer": "8892"
+    },
+    {
+      "case_id": "smoke-factual",
+      "category": "factual",
+      "query": "What is the capital of Portugal?",
+      "accepted_answers": ["Lisbon"]
+    },
+    {
+      "case_id": "smoke-document",
+      "category": "document",
+      "query": "According to the Atlas maintenance note, what is the inspection interval?",
+      "accepted_answers": ["every 90 days", "90 days"],
+      "evidence_phrases": ["inspection interval is 90 days"],
+      "documents": ["assets/documents/atlas_maintenance.txt"]
+    },
+    {
+      "case_id": "smoke-compound",
+      "category": "compound",
+      "query": "The Atlas plan has 8 service kits per team. If 3 teams are scheduled, how many kits are needed? Cite the plan details.",
+      "numeric_answer": "24",
+      "required_answer_phrases": ["kits"],
+      "evidence_phrases": ["8 service kits per team", "3 teams"],
+      "documents": ["assets/documents/atlas_maintenance.txt"]
+    },
+    {
+      "case_id": "smoke-json",
+      "category": "json",
+      "query": "Return exactly this JSON object: {\"route\":\"calculator\",\"requires_model\":false}.",
+      "expected_json": {"route": "calculator", "requires_model": false}
+    },
+    {
+      "case_id": "smoke-vision",
+      "category": "vision",
+      "query": "Identify the main shape and its color.",
+      "accepted_answers": ["red triangle"],
+      "image": "assets/vision/red_triangle.png"
+    }
+  ]
+}
