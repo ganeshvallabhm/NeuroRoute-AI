@@ -40,6 +40,13 @@ def test_versioned_full_and_smoke_datasets_validate_and_reference_local_assets()
     assert smoke_vision.accepted_answers == ["red triangle"]
     asset_root = Path(__file__).resolve().parents[1] / "benchmarks" / "v1"
     for case in full.cases:
+        if case.category in {"document", "compound"}:
+            document_text = "\n".join(
+                (asset_root / document).read_text(encoding="utf-8")
+                for document in case.documents
+            )
+            for phrase in case.evidence_phrases:
+                assert phrase.casefold() in document_text.casefold(), (case.case_id, phrase)
         if case.image is not None:
             with Image.open(asset_root / case.image) as image:
                 assert image.format == "PNG"

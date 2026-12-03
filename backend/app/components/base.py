@@ -60,11 +60,13 @@ class ComponentError(Exception):
         *,
         status: Literal["error", "timeout", "unavailable", "rejected"] = "error",
         error_category: str = "execution_error",
+        http_attempts: int = 0,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
         self.error_category = error_category
+        self.http_attempts = http_attempts
 
 
 class BaseComponent(ABC):
@@ -126,6 +128,7 @@ class BaseComponent(ABC):
                 is_model_call=self.uses_llm,
                 error_category="invalid_input",
                 error_message=str(exc)[:300],
+                http_attempts=0,
             )
 
         try:
@@ -167,6 +170,7 @@ class BaseComponent(ABC):
                 is_model_call=self.uses_llm,
                 error_category=exc.error_category,
                 error_message=exc.message[:300],
+                http_attempts=exc.http_attempts,
             )
         except asyncio.CancelledError:
             elapsed = round((time.monotonic() - start) * 1000.0, 2)

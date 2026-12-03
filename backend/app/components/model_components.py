@@ -69,7 +69,12 @@ def _map_adapter_error(exc: AdapterError) -> ComponentError:
         status = "timeout"
     else:
         status = "error"
-    return ComponentError(exc.message, status=status, error_category=exc.error_category)
+    return ComponentError(
+        exc.message,
+        status=status,
+        error_category=exc.error_category,
+        http_attempts=exc.attempts or 0,
+    )
 
 
 async def _execute_guarded_slot(
@@ -83,7 +88,8 @@ async def _execute_guarded_slot(
     try:
         return await call_guard.call_adapter(adapter, request)
     except AdapterError as exc:
-        raise _map_adapter_error(exc) from exc
+        mapped = _map_adapter_error(exc)
+        raise mapped from exc
 
 
 class ModelSlotComponent(BaseComponent):

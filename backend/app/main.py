@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 import httpx
 
 from app.adapters.registry import AdapterRegistry
+from app.api.benchmarks import router as benchmarks_router
 from app.api.complexity import router as complexity_router
 from app.api.components import router as components_router
 from app.api.documents import router as documents_router
@@ -17,6 +18,7 @@ from app.api.infer import router as infer_router
 from app.api.models import router as models_router
 from app.api.telemetry import router as telemetry_router
 from app.api.tools import router as tools_router
+from app.benchmark.service import BenchmarkRunner
 from app.components.model_components import build_component_registry
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -41,7 +43,7 @@ def create_app(
 
     effective_db_url = database_url or resolved_settings.neuroroute_database_url
     engine = create_db_engine(effective_db_url)
-    init_db(engine)
+    init_db(engine, include_benchmark_tables=False)
     session_factory = create_session_factory(engine)
 
     adapter_registry = AdapterRegistry(resolved_settings, transport=transport)
@@ -65,6 +67,47 @@ def create_app(
         optimizer=routing_optimizer,
     )
 
+    benchmark_db_url = resolved_settings.neuroroute_benchmark_database_url
+    benchmark_db_explicit = "neuroroute_benchmark_database_url" in resolved_settings.model_fields_set
+    separate_memory_stores = not benchmark_db_explicit and (
+        effective_db_url in {"sqlite://", "sqlite:///:memory:"}
+        or ":memory:" in effective_db_url
+    )
+    if separate_memory_stores:
+        benchmark_db_url = "sqlite:///:memory:"
+    if benchmark_db_url == effective_db_url and not separate_memory_stores:
+        raise ValueError("Benchmark database URL must be separate from the application database URL.")
+    benchmark_engine = create_db_engine(benchmark_db_url)
+    init_db(benchmark_engine)
+    benchmark_session_factory = create_session_factory(benchmark_engine)
+    benchmark_telemetry = TelemetryService(benchmark_session_factory, resolved_settings)
+    benchmark_ingestion = DocumentIngestionService(benchmark_session_factory, resolved_settings)
+    benchmark_call_guard = ModelCallGuard(resolved_settings)
+    benchmark_registry = build_component_registry(
+        settings=resolved_settings,
+        session_factory=benchmark_session_factory,
+        adapter_registry=adapter_registry,
+        call_guard=benchmark_call_guard,
+        ingestion_service=benchmark_ingestion,
+    )
+    benchmark_optimizer = RoutingOptimizer(session_factory=benchmark_session_factory)
+    benchmark_orchestrator = AdaptiveInferenceOrchestrator(
+        settings=resolved_settings,
+        session_factory=benchmark_session_factory,
+        registry=benchmark_registry,
+        telemetry=benchmark_telemetry,
+        ingestion=benchmark_ingestion,
+        optimizer=benchmark_optimizer,
+    )
+    benchmark_runner = BenchmarkRunner(
+        session_factory=benchmark_session_factory,
+        orchestrator=benchmark_orchestrator,
+        adapter_registry=adapter_registry,
+        ingestion=benchmark_ingestion,
+        settings=resolved_settings,
+        call_guard=benchmark_call_guard,
+    )
+
     @asynccontextmanager
     async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         logger.info(
@@ -74,8 +117,10 @@ def create_app(
             resolved_settings.neuroroute_env,
         )
         yield
+        await benchmark_runner.shutdown()
         logger.info("Shutting down %s", resolved_settings.neuroroute_app_name)
         engine.dispose()
+        benchmark_engine.dispose()
 
     app = FastAPI(
         title=resolved_settings.neuroroute_app_name,
@@ -94,6 +139,11 @@ def create_app(
     app.state.component_registry = component_registry
     app.state.routing_optimizer = routing_optimizer
     app.state.orchestrator = orchestrator
+    app.state.benchmark_engine = benchmark_engine
+    app.state.benchmark_session_factory = benchmark_session_factory
+    app.state.benchmark_orchestrator = benchmark_orchestrator
+    app.state.benchmark_ingestion_service = benchmark_ingestion
+    app.state.benchmark_runner = benchmark_runner
 
     app.add_middleware(
         CORSMiddleware,
@@ -113,6 +163,7 @@ def create_app(
     app.include_router(complexity_router, prefix=api_prefix)
     app.include_router(telemetry_router, prefix=api_prefix)
     app.include_router(infer_router, prefix=api_prefix)
+    app.include_router(benchmarks_router, prefix=api_prefix)
 
     return app
 

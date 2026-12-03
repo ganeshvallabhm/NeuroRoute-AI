@@ -95,11 +95,13 @@ class AdapterError(Exception):
         kind: Literal["unconfigured", "unreachable", "error"] = "error",
         error_category: ErrorCategory | None = None,
         status_code: int | None = None,
+        attempts: int | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.kind = kind
         self.status_code = status_code
+        self.attempts = attempts
         if error_category is not None:
             self.error_category = error_category
         elif kind == "unconfigured":

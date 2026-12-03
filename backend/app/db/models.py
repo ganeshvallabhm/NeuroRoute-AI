@@ -220,3 +220,78 @@ class VerificationEscalationEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now, index=True)
 
     run: Mapped["InferenceRun"] = relationship(back_populates="verification_events")
+
+
+class BenchmarkSessionRecord(Base):
+    """Isolated benchmark run configuration, lifecycle, progress, and aggregate metrics."""
+
+    __tablename__ = "benchmark_sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    dataset_id: Mapped[str] = mapped_column(String(128))
+    dataset_version: Mapped[str] = mapped_column(String(32))
+    suite: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    configuration_json: Mapped[str] = mapped_column(Text)
+    model_configuration_json: Mapped[str] = mapped_column(Text)
+    progress_completed: Mapped[int] = mapped_column(Integer, default=0)
+    progress_total: Mapped[int] = mapped_column(Integer)
+    elapsed_execution_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    current_case_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    current_pipeline: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    reserved_model_calls: Mapped[int] = mapped_column(Integer, default=0)
+    estimated_model_calls: Mapped[int] = mapped_column(Integer)
+    maximum_model_calls: Mapped[int] = mapped_column(Integer)
+    aggregates_json: Mapped[str] = mapped_column(Text, default="{}")
+    error_message: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    results: Mapped[list["BenchmarkResultRecord"]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="BenchmarkResultRecord.created_at",
+    )
+
+
+class BenchmarkResultRecord(Base):
+    """Persisted actual execution result for one unique benchmark case and pipeline pair."""
+
+    __tablename__ = "benchmark_results"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id",
+            "case_id",
+            "pipeline",
+            name="uq_benchmark_result_session_case_pipeline",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("benchmark_sessions.id", ondelete="CASCADE"),
+        index=True,
+    )
+    case_id: Mapped[str] = mapped_column(String(64), index=True)
+    pipeline: Mapped[str] = mapped_column(String(32), index=True)
+    category: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32))
+    answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    grade_json: Mapped[str] = mapped_column(Text)
+    model_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    logical_model_calls: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    budget_model_calls: Mapped[int] = mapped_column(Integer, default=0)
+    http_attempts: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_status: Mapped[str] = mapped_column(String(32), default="unknown")
+    actual_billed_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    estimated_equivalent_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    error_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utc_now)
+
+    session: Mapped["BenchmarkSessionRecord"] = relationship(back_populates="results")

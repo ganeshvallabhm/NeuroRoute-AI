@@ -70,7 +70,7 @@
       "category": "document",
       "query": "According to the coastal energy brief, how many storage modules are installed?",
       "accepted_answers": ["12 modules", "twelve modules"],
-      "evidence_phrases": ["twelve storage modules"],
+      "evidence_phrases": ["12 storage modules"],
       "documents": ["assets/documents/coastal_energy.txt"]
     },
     {
@@ -95,7 +95,7 @@
       "query": "The Atlas plan has 8 service kits per team. If 3 teams are scheduled, how many kits are needed? Cite the plan details.",
       "numeric_answer": "24",
       "required_answer_phrases": ["kits"],
-      "evidence_phrases": ["8 service kits per team", "3 teams"],
+      "evidence_phrases": ["each service team receives 8 service kits", "schedules 3 teams"],
       "documents": ["assets/documents/atlas_maintenance.txt"]
     },
     {
@@ -104,7 +104,7 @@
       "query": "The coastal brief says each rack stores 14 cells and 5 racks are in service. How many cells are available? Cite the brief.",
       "numeric_answer": "70",
       "required_answer_phrases": ["cells"],
-      "evidence_phrases": ["14 cells per rack", "5 racks"],
+      "evidence_phrases": ["each rack stores 14 cells", "5 racks are currently in service"],
       "documents": ["assets/documents/coastal_energy.txt"]
     },
     {

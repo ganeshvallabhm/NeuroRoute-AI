@@ -45,6 +45,7 @@ class Settings(BaseSettings):
         ]
     )
     neuroroute_database_url: str = "sqlite:///./neuroroute.db"
+    neuroroute_benchmark_database_url: str = "sqlite:///./neuroroute_benchmarks.db"
 
     # Execution Guardrails, Reliability & Cost Accounting
     neuroroute_request_timeout_seconds: float = Field(default=30.0, gt=0.0, le=120.0)

@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-03 (Phase 5A Checkpoint 1 completed)
-**Current Phase**: Phase 5A — Benchmark Dataset and Evaluation Engine (**Checkpoint 1 complete; no benchmark runs performed**)
+**Last Updated**: 2026-12-03 (Phase 5A Checkpoint 2 implementation and backend verification)
+**Current Phase**: Phase 5A — Benchmark Execution Engine, Persistence, and API Integration (**Checkpoint 2 complete; no live benchmark run performed**)
 
 ---
 
@@ -126,6 +126,22 @@
 - No real Gemini calls were made; benchmark cases were not executed and no performance results are claimed. Frontend suites/build were not rerun because no frontend code changed.
 - No dependencies, production APIs, database tables, frontend files, or model configuration changed. `THIRD_PARTY_NOTICES.md` required no change.
 
-### Checkpoint 1 Readiness
+### Checkpoint 1 Readiness (Historical)
 
-**Ready for Checkpoint 2: benchmark execution integration.** Dataset and grading are implemented, but baseline/adaptive runs, provider-backed execution, and comparative results remain unimplemented. Git merge remains gated on explicit visual approval.
+Checkpoint 1 was ready for execution integration. The following Checkpoint 2 section supersedes its statement that execution integration remained unimplemented.
+
+### Checkpoint 2: Execution Engine, Persistence, and API Integration
+
+- Implemented fixed-lightweight and fixed-advanced adapter pipelines and integrated the actual adaptive inference orchestrator. Fixed pipelines receive the full synthetic source text; adaptive receives the isolated indexed document collection. Text-only fixed pipelines and an unconfigured adaptive vision slot report unsupported explicitly.
+- Added deterministic sequential execution across case/pipeline pairs, unique session IDs, dataset/config/model slot recording, monotonic pair latency, objective grading, actual logical calls and HTTP attempts, provider token/cost metadata, and per-pipeline aggregates. Missing values remain unknown rather than being fabricated.
+- Added a benchmark-specific SQLite database, idempotent schema updates, immediate per-pair result persistence, unique result constraints, JSON/CSV exports, cumulative resume, and process-interruption recovery that records an active pair as unknown instead of reissuing it.
+- Added application-enforced limits for total logical model calls, session duration, per-pair timeout, configured provider attempt count, pacing, single active session, and cooperative cancellation. HTTP 429 stops without retry and cannot be resumed. Provider-side quota, billing, and work after client timeout remain best-effort.
+- Added endpoints under `/api/v1/benchmarks`: `GET /datasets`, `POST /dry-run`, `POST /sessions`, `GET /sessions`, `GET /sessions/{session_id}` (progress), `GET /sessions/{session_id}/results`, `POST /sessions/{session_id}/cancel`, `POST /sessions/{session_id}/resume`, `GET /sessions/{session_id}/export.json`, and `GET /sessions/{session_id}/export.csv`. Payload examples and lifecycle guidance are in [docs/BENCHMARK_RUN_GUIDE.md](./docs/BENCHMARK_RUN_GUIDE.md); evaluation rules are in [docs/BENCHMARK_METHODOLOGY.md](./docs/BENCHMARK_METHODOLOGY.md).
+- Smoke dry-run automated check: 6 cases × 3 pipelines = 18 pairs; with all required test slots configured, estimated logical calls = 16 and maximum permitted calls = 23. Dry-run asserted zero provider requests. These are configuration-dependent planning/test values, not benchmark measurements.
+- Focused benchmark suite: `17 passed, 1 warning in 9.17s` (the existing Starlette `TestClient`/httpx deprecation warning).
+- Full backend Pytest: `78 passed, 1 warning in 10.38s`; the warning is the existing Starlette `TestClient`/httpx deprecation notice. No tests were skipped.
+- No live Gemini requests, live benchmark sessions, frontend changes, new dependencies, or third-party assets were used. Mock-provider test results are not exposed as actual benchmark results. Multi-worker session coordination is not supported or verified.
+
+### Checkpoint 2 Readiness
+
+**Ready for Checkpoint 3 frontend integration.** Live comparative benchmarking remains a separate, explicitly initiated activity and has not been performed.

@@ -34,9 +34,10 @@ def sanitize_error_message(message: str, *, max_length: int = 300) -> str:
 class ModelCallGuard:
     """Applies concurrency caps, prompt length validation, and bounded transient retries."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, *, max_attempts: int | None = None) -> None:
         self._settings = settings
         self._semaphore = asyncio.Semaphore(settings.neuroroute_max_concurrent_model_calls)
+        self.max_attempts = max_attempts or (1 + settings.neuroroute_max_transient_retries)
 
     def validate_request(self, request: ModelRequest) -> None:
         """Enforce maximum prompt character bounds prior to calling a provider."""
@@ -62,7 +63,7 @@ class ModelCallGuard:
                 error_category="unconfigured",
             )
 
-        max_attempts = 1 + self._settings.neuroroute_max_transient_retries
+        max_attempts = self.max_attempts
         timeout = request.timeout_seconds or self._settings.neuroroute_request_timeout_seconds
         last_error: AdapterError | None = None
 
@@ -91,6 +92,7 @@ class ModelCallGuard:
                     kind=exc.kind,
                     error_category=exc.error_category,
                     status_code=exc.status_code,
+                    attempts=attempt,
                 )
                 if not is_transient_adapter_error(last_error):
                     raise last_error
@@ -101,4 +103,5 @@ class ModelCallGuard:
                     await asyncio.sleep(backoff)
 
         assert last_error is not None
+        last_error.attempts = max_attempts
         raise last_error

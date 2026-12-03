@@ -204,6 +204,7 @@ class VisionHandlerComponent(BaseComponent):
                 exc.message,
                 status=mapped_status,  # type: ignore[arg-type]
                 error_category=exc.error_category,
+                http_attempts=exc.attempts or 0,
             ) from exc
 
         output = VisionOutput(

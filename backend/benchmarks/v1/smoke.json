@@ -29,7 +29,7 @@
       "query": "The Atlas plan has 8 service kits per team. If 3 teams are scheduled, how many kits are needed? Cite the plan details.",
       "numeric_answer": "24",
       "required_answer_phrases": ["kits"],
-      "evidence_phrases": ["8 service kits per team", "3 teams"],
+      "evidence_phrases": ["each service team receives 8 service kits", "schedules 3 teams"],
       "documents": ["assets/documents/atlas_maintenance.txt"]
     },
     {

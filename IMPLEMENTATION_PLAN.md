@@ -76,6 +76,15 @@ Target Hackathon Submission Deadline: **December 6, 2026**
 - Validate the benchmark layer with focused backend tests and make no provider calls.
 - **Observed**: 20 full-suite cases in the required category distribution, 6 smoke cases, and 7 focused tests passing. No benchmark executions or comparative results are claimed.
 
-### Checkpoint 2: Execution Integration (Next)
-- Execute the versioned suite against the adaptive pipeline and fixed baselines using mocked providers for automated tests.
-- Capture actual run status and provider-reported latency, model-call, token, and cost measurements; keep unavailable metrics explicitly unknown.
+### Checkpoint 2: Execution Integration (Completed 2026-12-03)
+- Added fixed-lightweight and fixed-advanced adapter pipelines plus the actual adaptive inference orchestrator, using equivalent original document sources and explicit unsupported-vision outcomes where required.
+- Added sequential deterministic execution, unique sessions, version/config/model recording, monotonic per-pair latency, call/attempt/token/cost fields, objective grading, partial persistence, incremental aggregates, and JSON/CSV exports.
+- Added a benchmark-specific SQLite store, separate from application documents and inference records; startup migrations are idempotent and application DB initialization does not create benchmark tables.
+- Enforced logical-call reservations, case/session timeouts, configurable pacing, bounded provider attempts, cooperative cancellation, terminal HTTP 429 handling, partial resume without duplicate pairs, and recovery of interrupted in-flight pairs without reissuing them.
+- Added `/api/v1/benchmarks` dataset, dry-run, start, progress, history, results, cancellation, resume, and export APIs. See `docs/BENCHMARK_RUN_GUIDE.md`.
+- Focused mocked-provider suite: 15 passed, 1 existing Starlette/httpx deprecation warning. The smoke dry-run test plans 18 pairs and estimates 16 model calls with a configured vision slot and a maximum permitted cap of 23; it asserts that no provider requests are made. These are planning/test facts, not measured benchmark results.
+- No live Gemini requests or live benchmark sessions were performed. Multi-worker execution coordination remains unsupported.
+
+### Checkpoint 3: Benchmark Lab Frontend Integration (Next)
+- Integrate the benchmark API into the existing Benchmark Lab UI without redesigning unrelated pages.
+- Surface dry-run estimates separately from actual session results, including unsupported modalities, resource caps, progress/cancellation, metric coverage, and export links.

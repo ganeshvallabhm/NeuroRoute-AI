@@ -59,11 +59,18 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
 
-def init_db(engine: Engine) -> None:
-    """Create all database tables idempotently."""
+def init_db(engine: Engine, *, include_benchmark_tables: bool = True) -> None:
+    """Create project tables idempotently, optionally isolating benchmark tables."""
     from app.db import models  # noqa: F401  # Ensure ORM models register on Base.metadata
 
-    Base.metadata.create_all(bind=engine)
+    tables = list(Base.metadata.sorted_tables)
+    if not include_benchmark_tables:
+        tables = [
+            table
+            for table in tables
+            if table.name not in {"benchmark_sessions", "benchmark_results"}
+        ]
+    Base.metadata.create_all(bind=engine, tables=tables)
     if engine.dialect.name == "sqlite":
         with engine.begin() as connection:
             table_names = {
@@ -107,6 +114,40 @@ def init_db(engine: Engine) -> None:
                     ON routing_feedback_stats(capability_key, component_id)
                     """
                 )
+            if "benchmark_sessions" in table_names:
+                benchmark_session_columns = {
+                    row[1]
+                    for row in connection.exec_driver_sql(
+                        "PRAGMA table_info(benchmark_sessions)"
+                    ).fetchall()
+                }
+                if "elapsed_execution_ms" not in benchmark_session_columns:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE benchmark_sessions ADD COLUMN elapsed_execution_ms FLOAT NOT NULL DEFAULT 0"
+                    )
+                if "current_case_id" not in benchmark_session_columns:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE benchmark_sessions ADD COLUMN current_case_id VARCHAR(64)"
+                    )
+                if "current_pipeline" not in benchmark_session_columns:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE benchmark_sessions ADD COLUMN current_pipeline VARCHAR(32)"
+                    )
+                if "reserved_model_calls" not in benchmark_session_columns:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE benchmark_sessions ADD COLUMN reserved_model_calls INTEGER NOT NULL DEFAULT 0"
+                    )
+            if "benchmark_results" in table_names:
+                benchmark_result_columns = {
+                    row[1]
+                    for row in connection.exec_driver_sql(
+                        "PRAGMA table_info(benchmark_results)"
+                    ).fetchall()
+                }
+                if "budget_model_calls" not in benchmark_result_columns:
+                    connection.exec_driver_sql(
+                        "ALTER TABLE benchmark_results ADD COLUMN budget_model_calls INTEGER NOT NULL DEFAULT 0"
+                    )
 
 
 @contextmanager

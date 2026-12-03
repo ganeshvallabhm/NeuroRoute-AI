@@ -4,6 +4,7 @@ from fastapi import Request
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.adapters.registry import AdapterRegistry
+from app.benchmark.service import BenchmarkRunner
 from app.components.registry import ComponentRegistry
 from app.core.config import Settings
 from app.engine.optimizer import RoutingOptimizer
@@ -50,3 +51,8 @@ def get_routing_optimizer(request: Request) -> RoutingOptimizer:
 def get_orchestrator(request: Request) -> AdaptiveInferenceOrchestrator:
     """Retrieve AdaptiveInferenceOrchestrator stored on FastAPI app state."""
     return request.app.state.orchestrator
+
+
+def get_benchmark_runner(request: Request) -> BenchmarkRunner:
+    """Retrieve the isolated benchmark runner stored on FastAPI application state."""
+    return request.app.state.benchmark_runner
