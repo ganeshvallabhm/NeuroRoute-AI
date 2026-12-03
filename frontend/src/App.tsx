@@ -290,7 +290,7 @@ function InferencePage() {
       {result ? (
         <>
           <div className="playground-grid">
-            <Panel title="Computational workflow" subtitle={`${result.workflow_graph.nodes.length} nodes · revision ${result.workflow_graph.revision}`} action={<span className="simulated-badge"><span />COMPLETED DAG</span>} className="workflow-panel">
+            <Panel title="Computational workflow" subtitle={`${result.workflow_graph.nodes.length} nodes · revision ${result.workflow_graph.revision}`} action={<span className="live-graph-badge"><span />LIVE DAG</span>} className="workflow-panel">
               <Suspense fallback={<div className="graph-loading">Loading workflow…</div>}>
                 <WorkflowCanvas graph={result.workflow_graph} compact={false} />
               </Suspense>
@@ -425,8 +425,9 @@ function OverviewPage() {
   const failedRuns = Object.entries(statusCounts)
     .filter(([status]) => status === "failed" || status === "error")
     .reduce((sum, [, count]) => sum + count, 0);
-  const modelCalls = summary?.components
-    .filter((component) => component.component_category === "model")
+  const componentStats = summary?.components ?? [];
+  const modelCalls = componentStats
+    .filter((component) => component.component_category === "model" || component.component_category === "verifier")
     .reduce((sum, component) => sum + component.execution_count, 0) ?? 0;
   const latencyValues = runs.map((run) => run.total_latency_ms).filter((value): value is number => value !== null);
   const averageLatency = latencyValues.length > 0
@@ -439,13 +440,13 @@ function OverviewPage() {
       {error ? <div className="inline-notice tone-warning" role="alert">{error}</div> : null}
       <div className="overview-metrics-grid">
         <MetricTile label="Backend" value={health?.status.toUpperCase() ?? "Checking"} detail={health ? `${health.configured_slots}/${health.total_slots} slots configured` : "No live health response"} tone="green" />
-        <MetricTile label="Total runs" value={String(summary?.total_runs ?? 0)} detail="persisted executions" tone="violet" />
-        <MetricTile label="Successful" value={String(successfulRuns)} detail="completed runs" tone="green" />
-        <MetricTile label="Failed" value={String(failedRuns)} detail="failed or errored runs" tone="coral" />
-        <MetricTile label="Model calls" value={String(modelCalls)} detail="measured model executions" tone="cyan" />
+        <MetricTile label="Total runs" value={summary?.total_runs === undefined ? "—" : String(summary.total_runs)} detail="persisted executions" tone="violet" />
+        <MetricTile label="Successful" value={summary ? String(successfulRuns) : "—"} detail="completed runs" tone="green" />
+        <MetricTile label="Failed" value={summary ? String(failedRuns) : "—"} detail="failed or errored runs" tone="coral" />
+        <MetricTile label="Model calls" value={summary ? String(modelCalls) : "—"} detail="measured model executions" tone="cyan" />
         <MetricTile label="Latency" value={averageLatency === null ? "Unknown" : `${Math.round(averageLatency)} ms`} detail="recent-run average" tone="cyan" />
-        <MetricTile label="Provider tokens" value={String(summary?.total_provider_reported_tokens ?? 0)} detail="reported provider total" tone="amber" />
-        <MetricTile label="Escalations" value="Run detail" detail="open a workflow run to inspect" tone="amber" />
+        <MetricTile label="Provider tokens" value={summary?.total_provider_reported_tokens === undefined ? "—" : String(summary.total_provider_reported_tokens)} detail="reported provider total" tone="amber" />
+        <MetricTile label="Escalations" value="Not exposed" detail="aggregate unavailable from telemetry API" tone="amber" />
       </div>
       <div className="overview-layout">
         <Panel title="Recent execution activity" subtitle="Latest persisted backend runs" className="overview-activity-panel">
@@ -453,7 +454,7 @@ function OverviewPage() {
         </Panel>
         <div className="overview-side-column">
           <Panel title="Configured models" subtitle="Live slot registry">
-            {models?.slots.map((slot) => <div className="health-row" key={slot.slot}><span>{slot.slot}</span><strong>{slot.configured ? "Configured" : "Unconfigured"}</strong></div>)}
+            {models?.slots?.length ? models.slots.map((slot) => <div className="health-row" key={slot.slot}><span>{slot.slot}</span><strong>{slot.configured ? "Configured" : "Unconfigured"}</strong></div>) : <div className="empty-state"><h3>Model status unavailable</h3><p>No model slot data was returned.</p></div>}
           </Panel>
           <Panel title="Routing policy" subtitle="Historical labeled evidence">
             {policy?.stats.length ? policy.stats.map((stat) => <div className="health-row" key={`${stat.capability_key}-${stat.component_id}`}><span>{stat.component_id}</span><strong>{stat.sample_count} samples</strong></div>) : <div className="empty-state"><h3>No routing evidence</h3><p>The 5-sample threshold has not been reached.</p></div>}
@@ -461,7 +462,7 @@ function OverviewPage() {
         </div>
       </div>
       <Panel title="Component utilization" subtitle="Measured component execution counts">
-        {summary?.components.length ? <div className="component-utilization">{summary.components.map((component) => <div className="utilization-row" key={component.component_id}><span><code>{component.component_id}</code><small>{component.component_category}</small></span><strong>{component.execution_count}</strong><em>{component.avg_latency_ms.toFixed(1)} ms avg</em></div>)}</div> : <div className="empty-state"><h3>No component telemetry</h3><p>Component utilization will appear after execution.</p></div>}
+        {componentStats.length ? <div className="component-utilization">{componentStats.map((component) => <div className="utilization-row" key={component.component_id}><span><code>{component.component_id}</code><small>{component.component_category}</small></span><strong>{component.execution_count}</strong><em>{Number.isFinite(component.avg_latency_ms) ? `${component.avg_latency_ms.toFixed(1)} ms avg` : "Latency unavailable"}</em></div>)}</div> : <div className="empty-state"><h3>No component telemetry</h3><p>Component utilization will appear after execution.</p></div>}
       </Panel>
     </div>
   );

@@ -83,9 +83,10 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${getApiBaseUrl()}${path}`;
   const controller = new AbortController();
   const parentSignal = init?.signal;
+  const abortFromParent = () => controller.abort();
   let timedOut = false;
   if (parentSignal?.aborted) controller.abort();
-  else parentSignal?.addEventListener("abort", () => controller.abort(), { once: true });
+  else parentSignal?.addEventListener("abort", abortFromParent, { once: true });
   const timeout = window.setTimeout(() => {
     timedOut = true;
     controller.abort();
@@ -109,6 +110,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     throw error;
   } finally {
     window.clearTimeout(timeout);
+    parentSignal?.removeEventListener("abort", abortFromParent);
   }
 }
 
@@ -238,12 +240,12 @@ export interface InferResponseDTO {
   cost_status: string;
   termination_reason: string;
   termination_reason_code: string;
-  cost_coverage: {
+  cost_coverage?: {
     value: number | null;
     known_model_calls: number;
     unknown_model_calls: number;
     complete: boolean;
-  };
+  } | null;
   usage_missing_count: number;
   warnings: string[];
 }

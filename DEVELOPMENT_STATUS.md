@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-02 (Independent Claude review pass completed)
-**Current Phase**: Phase 4 — Lovable UI integration (**Integration branch implementation complete; browser approval pending**)
+**Last Updated**: 2026-12-03 (Phase 4C final verification completed)
+**Current Phase**: Phase 4 — Lovable UI integration (**Implementation and QA complete; visual approval pending before merge**)
 
 ---
 
@@ -46,8 +46,8 @@
 ## Known Limitations
 
 - `verifier` and `advanced` slots share `gemini-3-flash-preview` on Free Tier; model agreement is heuristic, not independent cross-model proof.
-- Exact-string arithmetic check (`"8892" in answer`) does not strip thousands-separator commas (`"8,892"`), which can trigger an extra escalation pass.
-- Chrome DevTools remote debugging was unavailable on the host; browser UI was verified via Vitest + live HTTP checks.
+- Corrected during Phase 3: arithmetic verification now compares complete numeric values and accepts formatted `8,892` for `8892`.
+- Superseded: Chrome DevTools remote debugging was unavailable during an earlier review. Phase 4C used the integrated browser for page and viewport checks.
 
 ## Readiness for Phase 3
 
@@ -96,3 +96,21 @@
 - Added empty workflow-node handling so the graph displays a real empty state instead of an unlabeled canvas.
 - Final observed frontend: `5 passed` Vitest tests.
 - Final observed production build: `tsc -b && vite build` passed; 2237 modules transformed.
+
+## Phase 4C Final Verification and Cleanup
+
+- Verified all seven pages at viewport widths `1440`, `1280`, `768`, and `390` pixels: 28 page/viewport checks passed with no horizontal document overflow or uncaught page errors.
+- Browser interactions verified: example preset fills the query, execution budget opens with four controls, theme toggles, styled upload controls and run button render, live Workflow Explorer shows a labeled calculator node, and React Flow attribution is visible.
+- Error recovery verified in-browser using a QA-only intercepted HTTP 503 for component data: the failure remained visible and the Model Registry loaded after returning to the route. No production code uses the injected response.
+- Deterministic inference regression: the existing mocked-provider backend test confirms `Calculate 247 * 36` returns `8892`, completes with `0` model calls, and creates a calculator-only workflow. No real Gemini request was made for this check.
+- Final backend Pytest: `61 passed, 1 warning in 3.31s`; the warning is a Starlette `TestClient`/httpx deprecation notice.
+- Final frontend Vitest: `1 test file passed, 5 tests passed`.
+- Final frontend production build: `tsc -b && vite build` succeeded; 2237 modules transformed.
+- Cleanup removed the unused legacy `frontend/src/components/InferencePlayground.tsx`, removed the duplicate Tailwind CSS entry import, and removed unreferenced legacy architecture/simulated-badge CSS selectors. See [docs/CLEANUP_REPORT.md](./docs/CLEANUP_REPORT.md).
+- Databases, local credentials, review archives/packages, tests, lockfiles, backend code, and Git history were preserved. No new dependencies were introduced.
+- Backend and Vite servers are running at the local URLs listed above. No benchmark was run; no benchmark metrics are claimed.
+- Git integration remains blocked on explicit visual approval. The integration branch has not been merged or pushed to `main`.
+
+## Readiness for Benchmarking
+
+Frontend implementation, cleanup, and regression verification are complete. The project is ready to begin benchmark-suite work after visual approval and the separately planned benchmark implementation; measured adaptive-vs-fixed results remain unavailable.

@@ -135,7 +135,6 @@ function WorkflowCanvasInner({
           onNodeClick={(_event, node) => onSelectNode?.(node.data as unknown as WorkflowNodeDTO)}
           minZoom={0.25}
           maxZoom={1.6}
-          proOptions={{ hideAttribution: true }}
         >
           <Background gap={18} size={1} />
           <Controls showInteractive={false} />

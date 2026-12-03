@@ -7,15 +7,15 @@ NeuroRoute AI is an adaptive inference infrastructure platform that dynamically 
 
 ## Phase 4 Lovable UI Integration
 
-The premium Neural Command Center visual design has been adapted into the existing Vite/React frontend. The integration uses the live FastAPI API for inference, documents, model registry, telemetry, workflow inspection, routing policy, and feedback. Lovable mock fixtures and its separate TanStack SSR application are not used by the production frontend.
+The premium Neural Command Center visual design has been adapted into the existing Vite/React frontend. The seven-page app uses the live FastAPI API for inference, documents, model registry, telemetry, workflow inspection, routing policy, and feedback. Lovable mock fixtures and its separate TanStack SSR application are not used by the production frontend. Phase 4C browser, responsive, cleanup, and regression verification is complete; visual approval remains pending before merge.
 
 ---
 
 ## Current Status
 
-**Phase 3 correctness and reliability pass** is complete and verified in addition to the Phase 2 adaptive inference implementation:
+**Phase 4B UI integration and Phase 4C final verification** are complete; visual approval remains pending before merge. The Phase 3 correctness and reliability pass remains verified:
 - **Adaptive Inference**: `POST /api/v1/infer` dynamically plans, validates (Kahn's topological sort), and executes computational DAGs asynchronously with `BudgetController` reservations, task-specific verification, heuristic confidence, bounded escalation, and `RoutingOptimizer` feedback (`/api/v1/feedback`, `/api/v1/routing/policy`).
-- **Minimal Frontend Playground**: Live React playground at `http://127.0.0.1:5173/` supporting query input, optimization preferences, document/image uploads, workflow node inspection, and feedback.
+- **Frontend Application**: Live React/Vite app at `http://127.0.0.1:5173/` with Overview, Inference Playground, Workflow Explorer, Model Registry, Benchmark Lab, Execution History, and Architecture pages.
 - **Manual Demo Guide**: See [docs/PHASE2_DEMO_GUIDE.md](./docs/PHASE2_DEMO_GUIDE.md).
 - **SQLite Persistence**: `inference_runs`, `component_executions`, `documents`, `document_chunks`, and `verification_escalation_events` (WAL mode + foreign keys).
 - **Allowlisted Computational Components** (`GET /api/v1/components`):
@@ -76,11 +76,11 @@ Open `http://127.0.0.1:5173/` in your browser.
 ### 4. Run Automated Tests
 
 ```powershell
-# Backend tests (61 tests)
+# Backend tests
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 
-# Frontend tests & build
+# Frontend tests & production build
 cd ..\frontend
 npm test
 npm run build
@@ -95,4 +95,5 @@ npm run build
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — Component topology, SQLite schema, adapter contracts, and Phase 2 interface.
 - [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) — Phased roadmap toward December 6, 2026 submission.
 - [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md) — Live phase status, test logs, and known limitations.
+- [docs/CLEANUP_REPORT.md](./docs/CLEANUP_REPORT.md) — Phase 4C cleanup findings.
 - [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) — Attributions for libraries, models, and AI tools.

@@ -76,7 +76,7 @@ NeuroRoute-AI/
 │   │   ├── api/                        # Health, Models, Components, Tools/Vision, Documents, Complexity, Telemetry
 │   │   └── schemas/                    # Typed Pydantic v2 API contracts
 │   └── tests/                          # Pytest test suite (61 tests)
-└── frontend/                           # React + TypeScript + Vite connectivity console (Phase 0 UI preserved)
+└── frontend/                           # React + TypeScript + Vite seven-page observability application
 ```
 
 ## 3. Database Schema (SQLite + SQLAlchemy)

@@ -60,8 +60,6 @@ function mockBaseFetch() {
         total_estimated_equivalent_cost_usd: null,
         unknown_cost_execution_count: 0,
         usage_missing_count: 0,
-        cost_coverage: { value: null, known_model_calls: 0, unknown_model_calls: 0, complete: true },
-        components: [],
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
     throw new Error(`Unexpected URL: ${url}`);
