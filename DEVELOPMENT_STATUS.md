@@ -173,7 +173,8 @@ Checkpoint 2 was ready for frontend integration. This historical status is super
 - Cleanup review found no additional demonstrably unnecessary files. The existing removed-component/style cleanup remains documented in [docs/CLEANUP_REPORT.md](./docs/CLEANUP_REPORT.md); this recovery removed no source files. Tracked-file review found no databases, local credentials, build output, or dependency folders. The local `.env`, databases, and WAL/SHM files were preserved and ignored.
 - No new browser verification was performed during recovery. The earlier Checkpoint 3 record above documents the prior viewport checks; no new browser claim is made here. No NeuroRoute process/listener was running on ports 8000/5173 after validation. An unrelated Node process for another project was left untouched.
 - Remaining limitations: no live comparative measurements; provider quota, billing, and work after client timeout are provider-controlled; quota-exhausted sessions cannot resume; benchmark execution is single-process and multiple API workers are unsupported/unverified; benchmark answer keys and workflow-trace links are not exposed by the API.
-- Recovery source commit: `9faccd99a5c900ed1d5e9eced1b3a74b4d651060`. Record the verified Checkpoint 3 implementation commit in this section when committing the recovered changes.
+- Recovery source commit: `9faccd99a5c900ed1d5e9eced1b3a74b4d651060`.
+- Verified Checkpoint 3 implementation commit: `77020ce` (`feat(benchmark): integrate Benchmark Lab UI`).
 
 #### If interrupted again
 
