@@ -2,23 +2,63 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   Background,
   Controls,
+  Handle,
   MiniMap,
+  Position,
   ReactFlow,
   ReactFlowProvider,
   type Edge,
   type Node,
+  type NodeProps,
+  type NodeTypes,
 } from "@xyflow/react";
+import { Boxes, Calculator, Eye, FileSearch, Gauge, ShieldCheck, Sparkles } from "lucide-react";
 import type { WorkflowGraphDTO, WorkflowNodeDTO } from "../lib/api";
 
 type RouteNode = Node<Record<string, unknown>, "workflowNode">;
 
-function nodeColor(status: string): string {
-  if (status === "completed") return "#42d6a4";
-  if (status === "failed" || status === "cancelled") return "#f26d75";
-  if (status === "running") return "#7dd3fc";
-  if (status === "superseded" || status === "skipped") return "#a8a4b8";
-  return "#a78bfa";
+function componentPresentation(componentId: string): { label: string; icon: typeof Boxes; tone: string } {
+  if (componentId.includes("calculator")) return { label: "Deterministic calculator", icon: Calculator, tone: "cyan" };
+  if (componentId.includes("retriever")) return { label: "TF-IDF retrieval", icon: FileSearch, tone: "violet" };
+  if (componentId.includes("vision")) return { label: "Vision handler", icon: Eye, tone: "amber" };
+  if (componentId.includes("verifier")) return { label: "Task verifier", icon: ShieldCheck, tone: "coral" };
+  if (componentId.includes("lightweight")) return { label: "Lightweight model", icon: Sparkles, tone: "green" };
+  if (componentId.includes("advanced")) return { label: "Advanced model", icon: Boxes, tone: "violet" };
+  return { label: "Computational component", icon: Gauge, tone: "neutral" };
 }
+
+function WorkflowNodeView({ data, selected }: NodeProps<RouteNode>) {
+  const node = data as unknown as WorkflowNodeDTO;
+  const presentation = componentPresentation(node.component_id);
+  const Icon = presentation.icon;
+  const nodeTone = presentation.tone === "violet" ? "advanced"
+    : presentation.tone === "cyan" ? "calculator"
+    : presentation.tone === "amber" ? "verifier"
+    : presentation.tone === "green" ? "lightweight"
+    : presentation.tone === "coral" ? "verifier"
+    : "retrieval";
+  return (
+    <article className={`workflow-node workflow-node--${nodeTone}${selected ? " is-selected" : ""}`}>
+      <Handle type="target" position={Position.Left} isConnectable={false} />
+      <header className="workflow-node__header">
+        <span className="workflow-node__icon"><Icon aria-hidden="true" /></span>
+        <StateText status={node.status} />
+      </header>
+      <strong className="workflow-node__title">{presentation.label}</strong>
+      <code className="workflow-node__model">{node.component_id}</code>
+      <span className="workflow-node__model">
+        {node.latency_ms === null ? "Latency unavailable" : `${Math.round(node.latency_ms)} ms`}
+      </span>
+      <Handle type="source" position={Position.Right} isConnectable={false} />
+    </article>
+  );
+}
+
+function StateText({ status }: { status: string }) {
+  return <span className={`workflow-node__state workflow-node__state--${status}`}>{status}</span>;
+}
+
+const nodeTypes: NodeTypes = { workflowNode: WorkflowNodeView };
 
 function WorkflowCanvasInner({
   graph,
@@ -49,14 +89,7 @@ function WorkflowCanvasInner({
         type: "workflowNode",
         position: { x: 40 + depth * 220, y: 60 + lane * 150 },
         data: node as unknown as Record<string, unknown>,
-        style: {
-          width: 180,
-          border: `1px solid ${nodeColor(node.status)}`,
-          borderRadius: 10,
-          background: "#171923",
-          color: "#f8fafc",
-          padding: 10,
-        },
+        style: { width: 210 },
       };
     });
   }, [graph]);
@@ -81,6 +114,9 @@ function WorkflowCanvasInner({
   if (!graph) {
     return <div className="empty-state"><h3>No workflow available</h3><p>Run an inference request to create a real DAG.</p></div>;
   }
+  if (graph.nodes.length === 0) {
+    return <div className="empty-state"><h3>No computational nodes</h3><p>This run produced no executable graph nodes.</p></div>;
+  }
 
   return (
     <div className={`workflow-canvas${compact ? " workflow-canvas--compact" : ""}`}>
@@ -90,6 +126,7 @@ function WorkflowCanvasInner({
         <ReactFlow
           nodes={nodes}
           edges={edges}
+          nodeTypes={nodeTypes}
           fitView
           fitViewOptions={{ padding: 0.18, minZoom: 0.35, maxZoom: 1.2 }}
           nodesDraggable={false}

@@ -152,6 +152,14 @@ describe("NeuroRoute premium frontend", () => {
     expect(await screen.findByRole("heading", { name: "Model Registry" })).toBeInTheDocument();
   });
 
+  it("opens overview navigation with empty telemetry without crashing", async () => {
+    mockBaseFetch();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
+    expect(await screen.findByRole("heading", { name: "NeuroRoute Command" })).toBeInTheDocument();
+    expect(screen.getByText("No execution activity")).toBeInTheDocument();
+  });
+
   it("renders unknown cost coverage honestly", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);

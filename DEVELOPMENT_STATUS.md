@@ -85,3 +85,14 @@
 - Final observed production build passed with lazy-loaded workflow graph chunks.
 - Full backend suite remains at 61 passed.
 - No benchmark measurements are claimed.
+
+## Phase 4B Lovable Fidelity and Reliability Pass
+
+- Restored Lovable-compatible native control styling for buttons, budget controls, file uploads, selects, and status surfaces.
+- Restored the premium architecture diagram, three-column benchmark pipeline, expanded overview telemetry grid, and Lovable workflow node presentation.
+- Fixed the Overview optional telemetry crash for missing or partial `cost_coverage` data.
+- Added explicit timeout and parent-cancellation classification in the shared API client.
+- Added fresh connectivity probe cancellation lifecycle and navigation cleanup.
+- Added empty workflow-node handling so the graph displays a real empty state instead of an unlabeled canvas.
+- Final observed frontend: `5 passed` Vitest tests.
+- Final observed production build: `tsc -b && vite build` passed; 2237 modules transformed.

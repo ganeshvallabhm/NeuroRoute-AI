@@ -62,21 +62,54 @@ export function getApiBaseUrl(): string {
   return (configured ? configured : "http://127.0.0.1:8000").replace(/\/+$/, "");
 }
 
+export function isRequestAbortError(error: unknown): boolean {
+  return error instanceof DOMException
+    ? error.name === "AbortError"
+    : error instanceof Error && error.name === "AbortError";
+}
+
+export class RequestTimeoutError extends Error {
+  constructor() {
+    super("Request timed out.");
+    this.name = "RequestTimeoutError";
+  }
+}
+
+export function isRequestTimeoutError(error: unknown): error is RequestTimeoutError {
+  return error instanceof RequestTimeoutError;
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${getApiBaseUrl()}${path}`;
-  const response = await fetch(url, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`HTTP ${response.status}: ${text || response.statusText}`);
+  const controller = new AbortController();
+  const parentSignal = init?.signal;
+  let timedOut = false;
+  if (parentSignal?.aborted) controller.abort();
+  else parentSignal?.addEventListener("abort", () => controller.abort(), { once: true });
+  const timeout = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, 60_000);
+  try {
+    const response = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers ?? {}),
+      },
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`HTTP ${response.status}: ${text || response.statusText}`);
+    }
+    return (await response.json()) as T;
+  } catch (error) {
+    if (timedOut) throw new RequestTimeoutError();
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
   }
-  return (await response.json()) as T;
 }
 
 export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
@@ -90,10 +123,12 @@ export function fetchModelsStatus(signal?: AbortSignal): Promise<ModelsStatusRes
 export function testModelConnectivity(
   slot?: ModelSlotName,
   prompt = "Reply with OK.",
+  signal?: AbortSignal,
 ): Promise<ConnectivityTestResponse> {
   return requestJson<ConnectivityTestResponse>("/api/v1/models/test-connectivity", {
     method: "POST",
     body: JSON.stringify({ slot: slot ?? null, prompt }),
+    signal,
   });
 }
 
@@ -220,10 +255,11 @@ export interface DocumentSummaryDTO {
   page_count: number;
 }
 
-export function runAdaptiveInference(payload: InferRequestPayload): Promise<InferResponseDTO> {
+export function runAdaptiveInference(payload: InferRequestPayload, signal?: AbortSignal): Promise<InferResponseDTO> {
   return requestJson<InferResponseDTO>("/api/v1/infer", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal,
   });
 }
 
