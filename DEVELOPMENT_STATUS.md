@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-03 (Phase 5A Checkpoint 2 implementation and backend verification)
-**Current Phase**: Phase 5A — Benchmark Execution Engine, Persistence, and API Integration (**Checkpoint 2 complete; no live benchmark run performed**)
+**Last Updated**: 2026-12-03 (Checkpoint 3 recovery and final verification)
+**Current Phase**: Phase 5A — Benchmark Lab integration (**Checkpoints 1–3 complete; no live benchmark run performed**)
 
 ---
 
@@ -142,6 +142,43 @@ Checkpoint 1 was ready for execution integration. The following Checkpoint 2 sec
 - Full backend Pytest: `78 passed, 1 warning in 10.38s`; the warning is the existing Starlette `TestClient`/httpx deprecation notice. No tests were skipped.
 - No live Gemini requests, live benchmark sessions, frontend changes, new dependencies, or third-party assets were used. Mock-provider test results are not exposed as actual benchmark results. Multi-worker session coordination is not supported or verified.
 
-### Checkpoint 2 Readiness
+### Checkpoint 2 Readiness (Historical)
 
-**Ready for Checkpoint 3 frontend integration.** Live comparative benchmarking remains a separate, explicitly initiated activity and has not been performed.
+Checkpoint 2 was ready for frontend integration. This historical status is superseded by the completed Checkpoint 3 below. Live comparative benchmarking remained separately gated.
+
+### Checkpoint 3: Benchmark Lab Frontend Integration and Verification
+
+- Replaced the Benchmark Lab placeholder with the existing `/api/v1/benchmarks` client integration: suite discovery, smoke/full dataset selection, category counts, validated resource controls, provider-free dry run, previous sessions, live start confirmation, progress polling, cancellation, resume, result inspection, and JSON/CSV downloads.
+- Session polling is abortable on navigation, stops on terminal status, backs off after failures, pauses after five consecutive failures, and exposes a manual retry. Duplicate start requests are locked; a benchmark cannot start without an up-to-date dry run and explicit user confirmation.
+- Added same-case three-pipeline comparison and responsive CSS/SVG-style bar charts for accuracy, latency, model calls, and provider token totals, plus category and outcome breakdowns. Incomplete telemetry and costs remain unavailable; unmatched cases are excluded; charts stay empty until measured results exist.
+- Added searchable case results and a detail drawer. The UI explicitly notes that expected answer keys and workflow-trace links are not exposed by the current results API.
+- Added focused UI tests for dry-run estimates, no automatic start, deliberate start confirmation, real persisted-result rendering, unknown metrics, and export links. Test providers and response fixtures are used only in automated tests.
+- Browser verification at 1440, 1280, 768, and 390 CSS pixels found no horizontal overflow. The smoke dry run returned 18 case/pipeline pairs, 16 estimated logical model calls, and a maximum permitted cap of 23 for the observed local model configuration. The browser request log showed only `POST /api/v1/benchmarks/dry-run`; no session start or model inference was issued. The page showed empty result charts and no existing sessions.
+- Final focused benchmark API verification: `10 passed, 1 warning in 12.89s`. Final full backend Pytest: `78 passed, 1 warning in 14.06s`. The warning remains the Starlette `TestClient`/httpx deprecation notice.
+- Final frontend Vitest: `8 passed` in one test file. TypeScript check and Vite production build passed (`2237 modules transformed`). No dependencies were added and no provider requests or benchmark sessions were created.
+- Browser verification used isolated in-memory application and benchmark databases. Temporary development servers were stopped after verification.
+
+### Checkpoint 3 Readiness
+
+**Phase 5A Checkpoints 1–3 are implemented and verified.** Ready for Phase 5B only after approval to perform a live smoke benchmark. No live benchmark has been run; dry-run estimates are not measured results.
+
+### Checkpoint 3 Recovery and Final Verification (2026-12-03)
+
+- Recovered on `feature/lovable-ui-integration` at base commit `9faccd99a5c900ed1d5e9eced1b3a74b4d651060`. The interrupted worktree already contained the Checkpoint 3 UI, typed benchmark API client, progress/token telemetry schema and persistence changes, tests, and docs; no phase restart was needed.
+- Confirmed all required Benchmark Lab behavior is implemented: smoke/full dataset selection, bounded resource controls, provider-free estimates, explicit live-start acknowledgement, bounded/pauseable progress refresh, cancellation and eligible resume, matched three-pipeline comparisons, accuracy/latency/calls/tokens/cost coverage, per-case records, and JSON/CSV exports. Unknown metrics remain unavailable.
+- Focused backend benchmark API checks: `2 passed, 8 deselected, 1 warning in 4.33s`. Focused Benchmark Lab UI checks: `2 passed, 6 skipped by the name filter` (the skip count is selection, not skipped assertions).
+- Full backend Pytest: `78 passed, 1 warning in 21.52s`. The warning is the existing Starlette `TestClient`/httpx deprecation notice. No tests were skipped.
+- Full frontend Vitest: `1 test file passed, 8 tests passed` in `12.31s`. Production build and TypeScript check (`tsc -b && vite build`) passed; 2237 modules transformed and build completed in `14.92s`.
+- Mocked six-case dry-run assertion: `18` case/pipeline pairs, `16` estimated logical model calls, maximum permitted calls `23`, and `no_provider_requests_made=true`. This was a test-only provider configuration; it is a planning estimate, not a measured benchmark. No live benchmark, Gemini request, or provider inference was started.
+- Cleanup review found no additional demonstrably unnecessary files. The existing removed-component/style cleanup remains documented in [docs/CLEANUP_REPORT.md](./docs/CLEANUP_REPORT.md); this recovery removed no source files. Tracked-file review found no databases, local credentials, build output, or dependency folders. The local `.env`, databases, and WAL/SHM files were preserved and ignored.
+- No new browser verification was performed during recovery. The earlier Checkpoint 3 record above documents the prior viewport checks; no new browser claim is made here. No NeuroRoute process/listener was running on ports 8000/5173 after validation. An unrelated Node process for another project was left untouched.
+- Remaining limitations: no live comparative measurements; provider quota, billing, and work after client timeout are provider-controlled; quota-exhausted sessions cannot resume; benchmark execution is single-process and multiple API workers are unsupported/unverified; benchmark answer keys and workflow-trace links are not exposed by the API.
+- Recovery source commit: `9faccd99a5c900ed1d5e9eced1b3a74b4d651060`. Record the verified Checkpoint 3 implementation commit in this section when committing the recovered changes.
+
+#### If interrupted again
+
+1. Run `git status --short --branch` and `git --no-pager log -5 --oneline --decorate`; preserve any existing modifications.
+2. Read this section and [docs/BENCHMARK_RUN_GUIDE.md](./docs/BENCHMARK_RUN_GUIDE.md). Do not restart prior phases or run a benchmark automatically.
+3. If code changed after this verification, run focused benchmark checks followed by the backend, frontend, and build commands from `README.md`. These suites were already run once for the current recovered code.
+4. Confirm no NeuroRoute servers were left running on ports 8000 and 5173 before starting replacements. Do not stop unrelated project processes.
+5. Continue only with explicitly approved Phase 5B live benchmarking; no provider request is needed to resume the implementation work.

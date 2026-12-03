@@ -417,3 +417,221 @@ export function fetchRunWorkflow(runId: string, signal?: AbortSignal): Promise<{
     signal,
   });
 }
+
+export type BenchmarkSuite = "smoke" | "full";
+export type BenchmarkPipeline = "fixed_lightweight" | "fixed_advanced" | "adaptive";
+export type BenchmarkSessionStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "cancelled"
+  | "failed"
+  | "resource_limit"
+  | "quota_exhausted";
+
+export interface BenchmarkDatasetDTO {
+  dataset_id: string;
+  version: string;
+  suite: BenchmarkSuite;
+  case_count: number;
+  category_counts: Record<string, number>;
+}
+
+export interface BenchmarkConfigurationDTO {
+  suite: BenchmarkSuite;
+  dataset_version: string;
+  max_model_calls: number;
+  max_execution_seconds: number;
+  case_timeout_seconds: number;
+  max_provider_attempts: number;
+  pacing_seconds: number;
+  optimization_preference: OptimizationPreference;
+}
+
+export interface BenchmarkPipelineEstimateDTO {
+  pipeline: BenchmarkPipeline;
+  estimated_model_calls: number;
+  unsupported_cases: string[];
+  model_provider: string | null;
+  model_id: string | null;
+  model_configured: boolean | null;
+}
+
+export interface BenchmarkDryRunDTO {
+  suite: BenchmarkSuite;
+  dataset_id: string;
+  dataset_version: string;
+  case_count: number;
+  execution_pairs: number;
+  pipelines: BenchmarkPipelineEstimateDTO[];
+  estimated_model_calls: number;
+  maximum_permitted_model_calls: number;
+  max_execution_seconds: number;
+  max_provider_attempts_per_call: number;
+  sequential: boolean;
+  no_provider_requests_made: boolean;
+  estimate_methodology: string;
+}
+
+export interface BenchmarkGradeDTO {
+  case_id: string;
+  passed: boolean;
+  completed: boolean;
+  checks: Record<string, boolean>;
+  failure_reason: string | null;
+}
+
+export interface BenchmarkResultDTO {
+  result_id: string;
+  case_id: string;
+  pipeline: BenchmarkPipeline;
+  category: string;
+  status: string;
+  answer: string | null;
+  grade: BenchmarkGradeDTO;
+  model_provider: string | null;
+  model_id: string | null;
+  logical_model_calls: number | null;
+  budget_model_calls_reserved: number;
+  http_attempts: number | null;
+  latency_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  thinking_tokens: number | null;
+  total_tokens: number | null;
+  provider_total_tokens: number | null;
+  escalations: number | null;
+  cost_status: string;
+  actual_billed_cost_usd: number | null;
+  estimated_equivalent_cost_usd: number | null;
+  error_category: string | null;
+  error_message: string | null;
+}
+
+export interface BenchmarkMetricsDTO {
+  case_count: number;
+  accuracy: number;
+  completion_rate: number;
+  median_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  latency_observations: number;
+  model_calls: number | null;
+  model_calls_reported_cases: number;
+  total_tokens: number | null;
+  token_counts_reported_cases: number;
+  cost_coverage: number | null;
+  priced_model_calls: number;
+  unknown_cost_model_calls: number | null;
+}
+
+export interface BenchmarkSessionDTO {
+  session_id: string;
+  dataset_id: string;
+  dataset_version: string;
+  suite: BenchmarkSuite;
+  status: BenchmarkSessionStatus;
+  configuration: Record<string, unknown>;
+  model_configuration: Record<string, unknown>;
+  progress_completed: number;
+  progress_total: number;
+  current_case_id: string | null;
+  current_pipeline: BenchmarkPipeline | null;
+  elapsed_execution_ms: number;
+  estimated_model_calls: number;
+  maximum_model_calls: number;
+  aggregates: Partial<Record<BenchmarkPipeline, BenchmarkMetricsDTO>>;
+  error_message: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface BenchmarkSessionListDTO {
+  sessions: BenchmarkSessionDTO[];
+}
+
+export interface BenchmarkResumePayload {
+  max_model_calls?: number;
+  max_execution_seconds?: number;
+}
+
+export function fetchBenchmarkDatasets(signal?: AbortSignal): Promise<BenchmarkDatasetDTO[]> {
+  return requestJson("/api/v1/benchmarks/datasets", { method: "GET", signal });
+}
+
+export function dryRunBenchmark(
+  payload: BenchmarkConfigurationDTO,
+  signal?: AbortSignal,
+): Promise<BenchmarkDryRunDTO> {
+  return requestJson("/api/v1/benchmarks/dry-run", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export function startBenchmark(
+  payload: BenchmarkConfigurationDTO,
+  signal?: AbortSignal,
+): Promise<BenchmarkSessionDTO> {
+  return requestJson("/api/v1/benchmarks/sessions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export function fetchBenchmarkSessions(
+  limit = 20,
+  offset = 0,
+  signal?: AbortSignal,
+): Promise<BenchmarkSessionListDTO> {
+  return requestJson(
+    `/api/v1/benchmarks/sessions?limit=${limit}&offset=${offset}`,
+    { method: "GET", signal },
+  );
+}
+
+export function fetchBenchmarkSession(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<BenchmarkSessionDTO> {
+  return requestJson(`/api/v1/benchmarks/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "GET",
+    signal,
+  });
+}
+
+export function fetchBenchmarkResults(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<BenchmarkResultDTO[]> {
+  return requestJson(
+    `/api/v1/benchmarks/sessions/${encodeURIComponent(sessionId)}/results`,
+    { method: "GET", signal },
+  );
+}
+
+export function cancelBenchmark(sessionId: string): Promise<BenchmarkSessionDTO> {
+  return requestJson(
+    `/api/v1/benchmarks/sessions/${encodeURIComponent(sessionId)}/cancel`,
+    { method: "POST" },
+  );
+}
+
+export function resumeBenchmark(
+  sessionId: string,
+  payload: BenchmarkResumePayload,
+): Promise<BenchmarkSessionDTO> {
+  return requestJson(
+    `/api/v1/benchmarks/sessions/${encodeURIComponent(sessionId)}/resume`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+export function getBenchmarkExportUrl(
+  sessionId: string,
+  format: "json" | "csv",
+): string {
+  return `${getApiBaseUrl()}/api/v1/benchmarks/sessions/${encodeURIComponent(sessionId)}/export.${format}`;
+}

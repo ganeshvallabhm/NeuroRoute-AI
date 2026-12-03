@@ -311,6 +311,9 @@ class BenchmarkRunner:
             model_configuration=_json_object(row.model_configuration_json),
             progress_completed=row.progress_completed,
             progress_total=row.progress_total,
+            current_case_id=row.current_case_id,
+            current_pipeline=row.current_pipeline,  # type: ignore[arg-type]
+            elapsed_execution_ms=round(self._elapsed_session_seconds(row.id) * 1000, 2),
             estimated_model_calls=row.estimated_model_calls,
             maximum_model_calls=row.maximum_model_calls,
             aggregates=_json_object(row.aggregates_json),
@@ -359,7 +362,12 @@ class BenchmarkRunner:
             budget_model_calls_reserved=row.budget_model_calls,
             http_attempts=row.http_attempts,
             latency_ms=row.latency_ms,
+            input_tokens=row.input_tokens,
+            output_tokens=row.output_tokens,
+            thinking_tokens=row.thinking_tokens,
             total_tokens=row.total_tokens,
+            provider_total_tokens=row.total_tokens,
+            escalations=row.escalations,
             cost_status=row.cost_status,
             actual_billed_cost_usd=row.actual_billed_cost_usd,
             estimated_equivalent_cost_usd=row.estimated_equivalent_cost_usd,
@@ -695,6 +703,10 @@ class BenchmarkRunner:
         budget_model_calls = 0
         http_attempts: int | None = 0
         total_tokens: int | None = None
+        input_tokens: int | None = None
+        output_tokens: int | None = None
+        thinking_tokens: int | None = None
+        escalations: int | None = 0 if pipeline != "adaptive" else None
         cost_status = "not_applicable"
         actual_cost: float | None = None
         estimated_cost: float | None = None
@@ -750,7 +762,11 @@ class BenchmarkRunner:
                 logical_model_calls = response.model_calls
                 budget_model_calls = response.model_calls
                 http_attempts = response.budget_usage.http_attempts
+                input_tokens = response.prompt_tokens
+                output_tokens = response.completion_tokens
+                thinking_tokens = response.thinking_tokens
                 total_tokens = response.total_tokens
+                escalations = response.budget_usage.used_escalations
                 cost_status = response.cost_status
                 actual_cost = response.actual_billed_cost_usd
                 estimated_cost = response.estimated_equivalent_cost_usd
@@ -811,6 +827,9 @@ class BenchmarkRunner:
                         timeout=execution_timeout,
                     )
                     answer = model_response.content
+                    input_tokens = model_response.usage.prompt_tokens
+                    output_tokens = model_response.usage.completion_tokens
+                    thinking_tokens = model_response.usage.thinking_tokens
                     total_tokens = model_response.usage.total_tokens
                     actual_cost, estimated_cost, cost_status = resolve_usage_costs(
                         model_response.usage,
@@ -882,7 +901,11 @@ class BenchmarkRunner:
             "budget_model_calls": budget_model_calls,
             "http_attempts": http_attempts,
             "latency_ms": latency_ms,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "thinking_tokens": thinking_tokens,
             "total_tokens": total_tokens,
+            "escalations": escalations,
             "cost_status": cost_status,
             "actual_billed_cost_usd": actual_cost,
             "estimated_equivalent_cost_usd": estimated_cost,
@@ -989,7 +1012,12 @@ class BenchmarkRunner:
             "logical_model_calls",
             "http_attempts",
             "latency_ms",
+            "input_tokens",
+            "output_tokens",
+            "thinking_tokens",
             "total_tokens",
+            "provider_total_tokens",
+            "escalations",
             "cost_status",
             "actual_billed_cost_usd",
             "estimated_equivalent_cost_usd",

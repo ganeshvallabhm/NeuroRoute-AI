@@ -85,6 +85,8 @@ Target Hackathon Submission Deadline: **December 6, 2026**
 - Focused mocked-provider suite: 15 passed, 1 existing Starlette/httpx deprecation warning. The smoke dry-run test plans 18 pairs and estimates 16 model calls with a configured vision slot and a maximum permitted cap of 23; it asserts that no provider requests are made. These are planning/test facts, not measured benchmark results.
 - No live Gemini requests or live benchmark sessions were performed. Multi-worker execution coordination remains unsupported.
 
-### Checkpoint 3: Benchmark Lab Frontend Integration (Next)
-- Integrate the benchmark API into the existing Benchmark Lab UI without redesigning unrelated pages.
-- Surface dry-run estimates separately from actual session results, including unsupported modalities, resource caps, progress/cancellation, metric coverage, and export links.
+### Checkpoint 3: Benchmark Lab Frontend Integration (Completed 2026-12-03)
+- Connected the existing Benchmark Lab to dataset, dry-run, session, progress, result, cancel, resume, and export endpoints without redesigning unrelated pages.
+- Added smoke/full selection, category breakdown, resource controls, no-call estimates, deliberate live-run confirmation, bounded session polling, responsive comparisons/charts, partial coverage and per-case inspection.
+- Verified with mocked frontend tests, the complete backend suite, browser dry-run at desktop/tablet/mobile sizes, TypeScript, and a production build. No live model requests or benchmark sessions were made.
+- **Exit Gate**: Complete for the implementation/integration scope. Phase 5B live benchmark execution remains a separate explicit-approval gate; no comparative measurements are claimed.

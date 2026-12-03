@@ -14,3 +14,10 @@
 - Test mocks remain confined to automated tests; production pages use the live API client.
 
 No other files were identified as safely removable after checking source imports, dynamic imports, app navigation, tests, configuration, and documentation references.
+
+## Phase 5A Checkpoint 3 Recovery Review (2026-12-03)
+
+- Recovered changes were limited to the Benchmark Lab, its API/schema/persistence support, focused tests, and directly related project documentation.
+- No additional source, asset, fixture, dependency, or report files were removed: the inspected worktree contained no untracked temporary/debug files, and no other removal was clearly safe.
+- Existing ignored `.env`, SQLite databases and WAL/SHM files, benchmark datasets/results, virtual environment, lockfiles, tests, review materials, and the external Lovable source remain preserved.
+- The production build output and TypeScript build metadata remain ignored generated files; no generated artifacts or secrets are tracked.

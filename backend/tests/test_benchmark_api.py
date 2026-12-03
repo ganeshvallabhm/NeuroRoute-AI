@@ -177,6 +177,8 @@ def test_all_pipelines_use_mocked_inputs_and_persist_actual_adaptive_results(tmp
         session = _wait_for_status(client, session_id, {"completed", "failed"})
         assert session["status"] == "completed", session
         assert session["configuration"]["optimization_preference"] == "balanced"
+        assert session["current_case_id"] is None
+        assert session["elapsed_execution_ms"] >= 0
         assert session["model_configuration"]["lightweight"]["model_id"] == "test-light"
         assert session["aggregates"]["fixed_lightweight"]["case_count"] == 6
         assert session["aggregates"]["adaptive"]["latency_observations"] == 6
@@ -204,7 +206,11 @@ def test_all_pipelines_use_mocked_inputs_and_persist_actual_adaptive_results(tmp
         assert by_key[("smoke-vision", "adaptive")]["status"] == "completed"
         assert by_key[("smoke-arithmetic", "adaptive")]["logical_model_calls"] == 0
         assert by_key[("smoke-arithmetic", "fixed_lightweight")]["latency_ms"] is not None
+        assert by_key[("smoke-arithmetic", "fixed_lightweight")]["input_tokens"] == 12
+        assert by_key[("smoke-arithmetic", "fixed_lightweight")]["output_tokens"] == 5
         assert by_key[("smoke-arithmetic", "fixed_lightweight")]["total_tokens"] == 17
+        assert by_key[("smoke-arithmetic", "fixed_lightweight")]["provider_total_tokens"] == 17
+        assert by_key[("smoke-arithmetic", "fixed_lightweight")]["escalations"] == 0
         assert by_key[("smoke-document", "fixed_lightweight")]["grade"]["passed"] is True
         compound_adaptive = by_key[("smoke-compound", "adaptive")]
         assert compound_adaptive["grade"]["passed"] is True, json.dumps(compound_adaptive, indent=2)

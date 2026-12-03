@@ -148,6 +148,16 @@ def init_db(engine: Engine, *, include_benchmark_tables: bool = True) -> None:
                     connection.exec_driver_sql(
                         "ALTER TABLE benchmark_results ADD COLUMN budget_model_calls INTEGER NOT NULL DEFAULT 0"
                     )
+                for column_name in (
+                    "input_tokens",
+                    "output_tokens",
+                    "thinking_tokens",
+                    "escalations",
+                ):
+                    if column_name not in benchmark_result_columns:
+                        connection.exec_driver_sql(
+                            f"ALTER TABLE benchmark_results ADD COLUMN {column_name} INTEGER"
+                        )
 
 
 @contextmanager

@@ -99,7 +99,12 @@ class BenchmarkResultResponse(BaseModel):
     budget_model_calls_reserved: int
     http_attempts: int | None
     latency_ms: float | None
+    input_tokens: int | None
+    output_tokens: int | None
+    thinking_tokens: int | None
     total_tokens: int | None
+    provider_total_tokens: int | None
+    escalations: int | None
     cost_status: str
     actual_billed_cost_usd: float | None
     estimated_equivalent_cost_usd: float | None
@@ -119,6 +124,9 @@ class BenchmarkSessionResponse(BaseModel):
     model_configuration: dict[str, object]
     progress_completed: int
     progress_total: int
+    current_case_id: str | None
+    current_pipeline: BenchmarkPipeline | None
+    elapsed_execution_ms: float
     estimated_model_calls: int
     maximum_model_calls: int
     aggregates: dict[str, object]

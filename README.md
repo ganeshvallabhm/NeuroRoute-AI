@@ -13,7 +13,7 @@ The premium Neural Command Center visual design has been adapted into the existi
 
 ## Current Status
 
-**Phase 5A Checkpoint 2 — benchmark execution engine, persistence, and APIs** is implemented; no live benchmark has been run and visual approval remains pending before merge. The Phase 3 correctness and reliability pass remains verified:
+**Phase 5A Checkpoints 1–3 — benchmark datasets, execution API, persistence, and Benchmark Lab UI** are implemented and verified; no live benchmark has been run and visual approval remains pending before merge. The Phase 3 correctness and reliability pass remains verified:
 - **Adaptive Inference**: `POST /api/v1/infer` dynamically plans, validates (Kahn's topological sort), and executes computational DAGs asynchronously with `BudgetController` reservations, task-specific verification, heuristic confidence, bounded escalation, and `RoutingOptimizer` feedback (`/api/v1/feedback`, `/api/v1/routing/policy`).
 - **Frontend Application**: Live React/Vite app at `http://127.0.0.1:5173/` with Overview, Inference Playground, Workflow Explorer, Model Registry, Benchmark Lab, Execution History, and Architecture pages.
 - **Manual Demo Guide**: See [docs/PHASE2_DEMO_GUIDE.md](./docs/PHASE2_DEMO_GUIDE.md).
@@ -29,6 +29,7 @@ The premium Neural Command Center visual design has been adapted into the existi
   - Monotonic timing, thinking-token accounting, preserved `raw_usage`, separated `actual_billed_cost_usd` / `estimated_equivalent_cost_usd` / `unknown`, bounded transient retries (never retrying HTTP 429).
 - **Preserved Phase 0 Endpoints**: `/health`, `/api/v1/health`, `/api/v1/models/status`, `/api/v1/models/test-connectivity`, plus minimal React + TypeScript connectivity console.
 - **Benchmark API (Phase 5A Checkpoint 2)**: versioned datasets, no-call dry runs, explicitly started sequential sessions, progress/results, cancellation/resume, and JSON/CSV exports under `/api/v1/benchmarks`. See [docs/BENCHMARK_RUN_GUIDE.md](./docs/BENCHMARK_RUN_GUIDE.md) and [docs/BENCHMARK_METHODOLOGY.md](./docs/BENCHMARK_METHODOLOGY.md).
+- **Benchmark Lab (Phase 5A Checkpoint 3)**: connected smoke/full dataset controls, resource limits, provider-free estimates, confirmation-gated live runs, bounded progress updates, cancellation/resume, matched-cohort comparisons, result inspection, and exports. The observed smoke dry run estimated 16 calls with a configured maximum of 23 across 18 pairs; these are planning values, not measurements. No live provider requests or mock sessions were used for browser verification.
 
 See [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md), [ARCHITECTURE.md](./ARCHITECTURE.md), and [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) for full details and Phase 2 roadmap.
 

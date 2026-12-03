@@ -10,6 +10,30 @@ afterEach(() => {
 function mockBaseFetch() {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input);
+    if (url.endsWith("/api/v1/benchmarks/datasets")) {
+      return new Response(JSON.stringify([
+        {
+          dataset_id: "neuroroute-smoke",
+          version: "1.0.0",
+          suite: "smoke",
+          case_count: 6,
+          category_counts: { arithmetic: 1, factual: 1, document: 1, compound: 1, json: 1, vision: 1 },
+        },
+        {
+          dataset_id: "neuroroute-full",
+          version: "1.0.0",
+          suite: "full",
+          case_count: 20,
+          category_counts: { arithmetic: 5, factual: 4, document: 4, compound: 3, json: 2, vision: 2 },
+        },
+      ]), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.includes("/api/v1/benchmarks/sessions?")) {
+      return new Response(JSON.stringify({ sessions: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     if (url.endsWith("/api/v1/documents")) {
       return new Response(JSON.stringify({ documents: [] }), {
         status: 200,
@@ -203,5 +227,223 @@ describe("NeuroRoute premium frontend", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Inference query" }), { target: { value: "What is the capital of France?" } });
     fireEvent.click(screen.getByRole("button", { name: "Run inference" }));
     expect(await screen.findByText("Partially known")).toBeInTheDocument();
+  });
+
+  it("loads the benchmark dataset and displays a provider-free dry-run estimate", async () => {
+    const fetch = mockBaseFetch();
+    fetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/documents")) {
+        return new Response(JSON.stringify({ documents: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/datasets")) {
+        return new Response(JSON.stringify([{
+          dataset_id: "neuroroute-smoke",
+          version: "1.0.0",
+          suite: "smoke",
+          case_count: 6,
+          category_counts: { arithmetic: 1, factual: 1, document: 1, compound: 1, json: 1, vision: 1 },
+        }]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v1/benchmarks/sessions?")) {
+        return new Response(JSON.stringify({ sessions: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/dry-run")) {
+        const request = JSON.parse(String(init?.body)) as { suite: string; max_model_calls: number };
+        expect(request.suite).toBe("smoke");
+        return new Response(JSON.stringify({
+          suite: "smoke",
+          dataset_id: "neuroroute-smoke",
+          dataset_version: "1.0.0",
+          case_count: 6,
+          execution_pairs: 18,
+          pipelines: [
+            { pipeline: "fixed_lightweight", estimated_model_calls: 6, unsupported_cases: ["vision"], model_provider: "gemini", model_id: "test-light", model_configured: true },
+            { pipeline: "fixed_advanced", estimated_model_calls: 6, unsupported_cases: ["vision"], model_provider: "gemini", model_id: "test-advanced", model_configured: true },
+            { pipeline: "adaptive", estimated_model_calls: 4, unsupported_cases: [], model_provider: null, model_id: null, model_configured: null },
+          ],
+          estimated_model_calls: 16,
+          maximum_permitted_model_calls: request.max_model_calls,
+          max_execution_seconds: 900,
+          max_provider_attempts_per_call: 2,
+          sequential: true,
+          no_provider_requests_made: true,
+          estimate_methodology: "Estimated from deterministic route requirements.",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Benchmark Lab" }));
+    expect(await screen.findByRole("option", { name: /Smoke · 6 cases · v1\.0\.0/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Run dry run" }));
+    expect(await screen.findByText("Estimated logical calls")).toBeInTheDocument();
+    expect(screen.getByText("16")).toBeInTheDocument();
+    expect(screen.getByText("Maximum permitted calls")).toBeInTheDocument();
+    expect(screen.getAllByText("No comparable measurements")).toHaveLength(4);
+    expect(screen.queryByRole("img", { name: "Logical model calls using matched benchmark cases" })).not.toBeInTheDocument();
+    expect(fetch.mock.calls.some(([input]) => String(input).endsWith("/api/v1/benchmarks/sessions"))).toBe(false);
+  });
+
+  it("requires explicit confirmation before starting a live benchmark", async () => {
+    const fetch = mockBaseFetch();
+    let startRequests = 0;
+    fetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/documents")) {
+        return new Response(JSON.stringify({ documents: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/dry-run")) {
+        return new Response(JSON.stringify({
+          suite: "smoke", dataset_id: "neuroroute-smoke", dataset_version: "1.0.0",
+          case_count: 6, execution_pairs: 18,
+          pipelines: [
+            { pipeline: "fixed_lightweight", estimated_model_calls: 6, unsupported_cases: [], model_provider: "gemini", model_id: "light", model_configured: true },
+            { pipeline: "fixed_advanced", estimated_model_calls: 6, unsupported_cases: [], model_provider: "gemini", model_id: "advanced", model_configured: true },
+            { pipeline: "adaptive", estimated_model_calls: 4, unsupported_cases: [], model_provider: null, model_id: null, model_configured: null },
+          ],
+          estimated_model_calls: 16, maximum_permitted_model_calls: 23,
+          max_execution_seconds: 900, max_provider_attempts_per_call: 2,
+          sequential: true, no_provider_requests_made: true, estimate_methodology: "Planning estimate.",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions") && init?.method === "POST") {
+        startRequests += 1;
+        return new Response(JSON.stringify({
+          session_id: "session-test", dataset_id: "neuroroute-smoke", dataset_version: "1.0.0",
+          suite: "smoke", status: "queued", configuration: {}, model_configuration: {},
+          progress_completed: 0, progress_total: 18, current_case_id: null, current_pipeline: null,
+          elapsed_execution_ms: 0, estimated_model_calls: 16, maximum_model_calls: 23,
+          aggregates: {}, error_message: null, created_at: "2026-12-03T10:00:00Z",
+          started_at: null, completed_at: null,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-test")) {
+        return new Response(JSON.stringify({
+          session_id: "session-test", dataset_id: "neuroroute-smoke", dataset_version: "1.0.0",
+          suite: "smoke", status: "completed", configuration: {}, model_configuration: {},
+          progress_completed: 18, progress_total: 18, current_case_id: null, current_pipeline: null,
+          elapsed_execution_ms: 1000, estimated_model_calls: 16, maximum_model_calls: 23,
+          aggregates: {}, error_message: null, created_at: "2026-12-03T10:00:00Z",
+          started_at: "2026-12-03T10:00:00Z", completed_at: "2026-12-03T10:00:01Z",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-test/results")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v1/benchmarks/sessions?")) {
+        return new Response(JSON.stringify({ sessions: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/datasets")) {
+        return new Response(JSON.stringify([{
+          dataset_id: "neuroroute-smoke", version: "1.0.0", suite: "smoke", case_count: 6,
+          category_counts: { arithmetic: 1, factual: 1, document: 1, compound: 1, json: 1, vision: 1 },
+        }]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ sessions: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Benchmark Lab" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run dry run" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review benchmark start" }));
+    const startButton = screen.getByRole("button", { name: "Start real benchmark" });
+    expect(startButton).toBeDisabled();
+    expect(startRequests).toBe(0);
+    fireEvent.click(screen.getByRole("checkbox", { name: /I understand this action/ }));
+    expect(startButton).toBeEnabled();
+    fireEvent.click(startButton);
+    expect(await screen.findByText("Benchmark started. This confirmed action may send real provider requests.")).toBeInTheDocument();
+    expect(startRequests).toBe(1);
+  });
+
+  it("renders persisted pipeline results honestly and links both exports", async () => {
+    const fetch = mockBaseFetch();
+    const session = {
+      session_id: "session-results",
+      dataset_id: "neuroroute-smoke",
+      dataset_version: "1.0.0",
+      suite: "smoke",
+      status: "completed",
+      configuration: {},
+      model_configuration: {},
+      progress_completed: 18,
+      progress_total: 18,
+      current_case_id: null,
+      current_pipeline: null,
+      elapsed_execution_ms: 4200,
+      estimated_model_calls: 16,
+      maximum_model_calls: 23,
+      aggregates: {},
+      error_message: null,
+      created_at: "2026-12-03T10:00:00Z",
+      started_at: "2026-12-03T10:00:00Z",
+      completed_at: "2026-12-03T10:00:04Z",
+    };
+    const result = (pipeline: string, latency: number) => ({
+      result_id: `result-${pipeline}`,
+      case_id: "smoke-arithmetic",
+      pipeline,
+      category: "arithmetic",
+      status: "completed",
+      answer: "8892",
+      grade: { case_id: "smoke-arithmetic", passed: true, completed: true, checks: { numeric_match: true }, failure_reason: null },
+      model_provider: "gemini",
+      model_id: "test-model",
+      logical_model_calls: 1,
+      budget_model_calls_reserved: 1,
+      http_attempts: 1,
+      latency_ms: latency,
+      input_tokens: null,
+      output_tokens: null,
+      thinking_tokens: null,
+      total_tokens: null,
+      provider_total_tokens: null,
+      escalations: 0,
+      cost_status: "unknown",
+      actual_billed_cost_usd: null,
+      estimated_equivalent_cost_usd: null,
+      error_category: null,
+      error_message: null,
+    });
+    const results = [
+      result("fixed_lightweight", 120),
+      result("fixed_advanced", 180),
+      result("adaptive", 90),
+    ];
+    fetch.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/documents")) {
+        return new Response(JSON.stringify({ documents: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/datasets")) {
+        return new Response(JSON.stringify([{
+          dataset_id: "neuroroute-smoke", version: "1.0.0", suite: "smoke", case_count: 6,
+          category_counts: { arithmetic: 1, factual: 1, document: 1, compound: 1, json: 1, vision: 1 },
+        }]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v1/benchmarks/sessions?")) {
+        return new Response(JSON.stringify({ sessions: [session] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-results")) {
+        return new Response(JSON.stringify(session), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-results/results")) {
+        return new Response(JSON.stringify(results), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Benchmark Lab" }));
+    expect(await screen.findByRole("option", { name: /smoke · completed/ })).toBeInTheDocument();
+    expect(await screen.findAllByText("1/1 · 100%")).toHaveLength(6);
+    expect(screen.getByRole("link", { name: "Export JSON" })).toHaveAttribute("href", expect.stringContaining("/export.json"));
+    expect(screen.getByRole("link", { name: "Export CSV" })).toHaveAttribute("href", expect.stringContaining("/export.csv"));
+    expect(screen.getAllByText(/Unavailable/).length).toBeGreaterThan(0);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Details" }))[0]);
+    expect(await screen.findByRole("dialog", { name: "Benchmark result smoke-arithmetic" })).toBeInTheDocument();
+    expect(screen.getByText(/not exposed by the benchmark API/)).toBeInTheDocument();
   });
 });
