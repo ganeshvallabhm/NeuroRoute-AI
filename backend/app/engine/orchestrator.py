@@ -31,6 +31,10 @@ from app.services.telemetry import TelemetryService
 from app.tools.ingestion import DocumentIngestionService
 
 
+_PROVIDER_OUTAGE_CATEGORIES = frozenset({"unreachable", "auth_error", "rate_limited"})
+_OUTAGE_PRIORITY = ("rate_limited", "auth_error", "unreachable", "timeout", "model_unavailable", "truncated_response", "provider_error")
+
+
 def _extract_final_answer(
     outputs: dict[str, dict[str, Any]],
     graph: WorkflowGraph | None = None,
@@ -148,30 +152,31 @@ class AdaptiveInferenceOrchestrator:
             final_answer=final_answer,
             missing_evidence=missing_evidence,
         )
-        assurance_state = determine_assurance_state(
-            final_answer=final_answer,
-            verifications=verifications,
-            missing_evidence=missing_evidence,
-        )
-        assurance_state = determine_assurance_state(
-            final_answer=final_answer,
-            verifications=verifications,
-            missing_evidence=missing_evidence,
-        )
         stopping_reason_code = "answer_accepted"
+
+        def _endpoint_status(component_id: str) -> tuple[str | None, bool, str | None]:
+            try:
+                comp = self._registry.get(component_id)
+            except KeyError:
+                return None, False, None
+            endpoint = comp.adapter_endpoint()
+            if endpoint is None:
+                return None, False, None
+            provider, base_url, configured = endpoint
+            return provider, configured, state.failed_provider_endpoints.get((provider, base_url))
+
+        def _outage_reason_code(category: str | None) -> str:
+            if category == "rate_limited":
+                return "provider_rate_limited"
+            if category == "auth_error":
+                return "provider_auth_error"
+            if category == "unreachable":
+                return "provider_unavailable"
+            return "provider_quota_or_transient_failure"
 
         # 4. Bounded Automatic Escalation Loop
         escalation_events: list[EscalationEventDTO] = []
         while True:
-            quota_or_transient_halt = any(
-                "rate limit" in warning.lower()
-                or "quota" in warning.lower()
-                or "429" in warning
-                for warning in state.warnings
-            )
-            if quota_or_transient_halt:
-                stopping_reason_code = "provider_quota_or_transient_failure"
-                break
             needs_correction, stopping_reason_code = should_correct(
                 analysis=analysis,
                 verifications=verifications,
@@ -183,6 +188,38 @@ class AdaptiveInferenceOrchestrator:
             if state.termination_reason == "budget_exhausted":
                 break
 
+            synth_nodes = [n for n in graph.nodes if n.node_id.startswith("synth")]
+            last_synth = synth_nodes[-1] if synth_nodes else None
+            ret_nodes = [n for n in graph.nodes if n.node_id.startswith("retrieve")]
+
+            if (missing_evidence and ret_nodes) or last_synth is not None:
+                adv_provider, adv_configured, adv_outage = _endpoint_status("model.advanced")
+                if adv_outage is not None:
+                    state.warnings.append(
+                        f"Skipped escalation to model.advanced because provider '{adv_provider}' failed with '{adv_outage}'."
+                    )
+                    stopping_reason_code = _outage_reason_code(adv_outage)
+                    break
+                if not adv_configured:
+                    state.warnings.append(
+                        "Skipped escalation to model.advanced because the advanced slot is unconfigured."
+                    )
+                    stopping_reason_code = "provider_unavailable"
+                    break
+                if (
+                    last_synth is not None
+                    and last_synth.component_id == "model.advanced"
+                    and state.failed_provider_endpoints
+                ):
+                    outage_cat = next(iter(state.failed_provider_endpoints.values()))
+                    stopping_reason_code = _outage_reason_code(outage_cat)
+                    break
+            else:
+                outage_cat = next(iter(state.failed_provider_endpoints.values()), None)
+                if outage_cat is not None:
+                    stopping_reason_code = _outage_reason_code(outage_cat)
+                break
+
             try:
                 attempt = await budget.reserve_escalation()
             except BudgetExceededError as exc:
@@ -191,18 +228,16 @@ class AdaptiveInferenceOrchestrator:
 
             trigger = (
                 "; ".join(v.details for v in verifications if v.passed is False)
+                or "; ".join(msg for _cid, _cat, msg in state.error_details)
                 or f"Confidence level '{confidence.level}'"
             )[:300]
 
             added_nodes: list[WorkflowNodeSpec] = []
             added_edges: list[WorkflowEdge] = []
             action_desc = ""
+            verifier_skipped_due_to_outage = False
 
             # Determine justified corrective action
-            synth_nodes = [n for n in graph.nodes if n.node_id.startswith("synth")]
-            last_synth = synth_nodes[-1] if synth_nodes else None
-            ret_nodes = [n for n in graph.nodes if n.node_id.startswith("retrieve")]
-
             if missing_evidence and ret_nodes and attempt == 1:
                 esc_ret_id = f"retrieve_esc_{attempt}"
                 esc_synth_id = f"synth_esc_{attempt}"
@@ -247,7 +282,6 @@ class AdaptiveInferenceOrchestrator:
                 action_desc = "Relaxed retrieval threshold (min_score=0.01) + advanced synthesis."
             elif last_synth is not None:
                 esc_synth_id = f"synth_esc_{attempt}"
-                esc_ver_id = f"verify_esc_{attempt}"
                 added_nodes.append(
                     WorkflowNodeSpec(
                         node_id=esc_synth_id,
@@ -265,32 +299,33 @@ class AdaptiveInferenceOrchestrator:
                 )
                 for dep in last_synth.dependencies:
                     added_edges.append(WorkflowEdge(source=dep, target=esc_synth_id))
-                added_nodes.append(
-                    WorkflowNodeSpec(
-                        node_id=esc_ver_id,
-                        component_id="model.verifier",
-                        input_params={
-                            "query": request.query,
-                            "candidate_answer": f"${esc_synth_id}.content",
-                        },
-                        dependencies=[esc_synth_id],
-                        output_bindings={"verdict_text": "verifier_verdict"},
-                        required_capabilities=["verification"],
-                        timeout_seconds=20.0,
+                ver_provider, ver_configured, ver_outage = _endpoint_status("model.verifier")
+                if ver_configured and ver_outage is None:
+                    esc_ver_id = f"verify_esc_{attempt}"
+                    added_nodes.append(
+                        WorkflowNodeSpec(
+                            node_id=esc_ver_id,
+                            component_id="model.verifier",
+                            input_params={
+                                "query": request.query,
+                                "candidate_answer": f"${esc_synth_id}.content",
+                            },
+                            dependencies=[esc_synth_id],
+                            output_bindings={"verdict_text": "verifier_verdict"},
+                            required_capabilities=["verification"],
+                            timeout_seconds=20.0,
+                        )
                     )
-                )
-                added_edges.append(WorkflowEdge(source=esc_synth_id, target=esc_ver_id, binding="content"))
-                action_desc = "Escalated to model.advanced + separate model.verifier pass."
+                    added_edges.append(WorkflowEdge(source=esc_synth_id, target=esc_ver_id, binding="content"))
+                    action_desc = "Escalated to model.advanced + separate model.verifier pass."
+                else:
+                    verifier_skipped_due_to_outage = True
+                    reason_text = ver_outage or "unconfigured"
+                    state.warnings.append(
+                        f"Escalated to independent model.advanced; skipped model.verifier because provider '{ver_provider}' is '{reason_text}'."
+                    )
+                    action_desc = f"Escalated to independent model.advanced (verifier skipped: {reason_text})."
             else:
-                escalation_events.append(
-                    EscalationEventDTO(
-                        attempt=attempt,
-                        trigger_reason=trigger,
-                        action_taken="No safe corrective node available; terminating honestly.",
-                        added_node_ids=[],
-                        succeeded=False,
-                    )
-                )
                 break
 
             if len(graph.nodes) + len(added_nodes) > self._settings.neuroroute_max_graph_nodes:
@@ -338,30 +373,64 @@ class AdaptiveInferenceOrchestrator:
                     succeeded=esc_ok,
                 )
             )
+            if verifier_skipped_due_to_outage and final_answer is not None:
+                break
 
         # 5. Final status & termination reason
         total_latency_ms = round((time.monotonic() - start_mono) * 1000.0, 2)
+        run_error_category: str | None = None
+        run_error_message: str | None = None
+
+        def _primary_error() -> tuple[str | None, str | None]:
+            if not state.error_details:
+                return None, None
+            for priority_cat in _OUTAGE_PRIORITY:
+                for _cid, cat, msg in state.error_details:
+                    if cat == priority_cat:
+                        return cat, msg
+            _cid, cat, msg = state.error_details[-1]
+            return cat, msg
+
         if state.termination_reason == "budget_exhausted":
             exec_status: ExecutionStatus = "budget_exhausted"
             term_reason = "Terminated cleanly due to computational budget limit."
             stopping_reason_code = "budget_exhausted"
+            run_error_category = "model_call_budget"
+            run_error_message = term_reason
         elif missing_evidence:
             exec_status = "insufficient_evidence"
             term_reason = "Insufficient supporting evidence in indexed documents."
             stopping_reason_code = "missing_required_evidence"
             final_answer = "Insufficient evidence found in the provided documents to answer reliably."
+            run_error_category = "insufficient_evidence"
+            run_error_message = term_reason
         elif any(v.passed is False for v in verifications):
             exec_status = "verification_failed"
             term_reason = "Failed required verification after bounded correction."
             stopping_reason_code = "verification_failed"
+            run_error_category = "verification_failed"
+            run_error_message = "; ".join(
+                v.details for v in verifications if v.passed is False
+            )[:300] or term_reason
         elif final_answer is None:
             exec_status = "failed"
-            term_reason = "All synthesis/tool paths failed or were cancelled."
-            stopping_reason_code = "missing_final_answer"
+            run_error_category, run_error_message = _primary_error()
+            if run_error_category in _PROVIDER_OUTAGE_CATEGORIES:
+                stopping_reason_code = _outage_reason_code(run_error_category)
+                term_reason = f"Provider unavailable ({run_error_category}): {run_error_message}"
+            elif run_error_category is not None:
+                stopping_reason_code = "provider_execution_failed"
+                term_reason = f"Inference failed ({run_error_category}): {run_error_message}"
+            else:
+                stopping_reason_code = "missing_final_answer"
+                term_reason = "All synthesis/tool paths failed or were cancelled."
+                run_error_category = "execution_error"
+                run_error_message = term_reason
         elif any(n.status == "failed" for n in graph.nodes if n.status != "superseded"):
             exec_status = "partial"
             term_reason = "Completed with partial node failures."
             stopping_reason_code = "partial_node_failure"
+            run_error_category, run_error_message = _primary_error()
         else:
             exec_status = "completed"
             if escalation_events:
@@ -379,6 +448,8 @@ class AdaptiveInferenceOrchestrator:
             complexity_tier=analysis.complexity_band,
             complexity_score=analysis.complexity_score,
             total_latency_ms=total_latency_ms,
+            error_category=run_error_category,
+            error_message=run_error_message,
             components=state.telemetry_items,
         )
 
@@ -463,16 +534,24 @@ class AdaptiveInferenceOrchestrator:
             answer_assurance = "unverified_low_risk"
         else:
             answer_assurance = assurance_state
+        model_executions = (
+            [
+                ex
+                for ex in run_row.executions
+                if ex.component_category in {"model", "verifier", "vision"}
+            ]
+            if run_row
+            else []
+        )
         cost_unknown_model_calls = sum(
             1
-            for item in state.telemetry_items
-            if item.is_model_call
-            and (item.usage is None or item.usage.cost_status == "unknown")
+            for ex in model_executions
+            if ex.status != "success" or ex.cost_status == "unknown"
         )
         cost_known_model_calls = sum(
             1
-            for item in state.telemetry_items
-            if item.is_model_call and item.usage is not None
+            for ex in model_executions
+            if ex.status == "success" and ex.cost_status != "unknown"
         )
         usage_missing_count = sum(
             1
@@ -521,6 +600,8 @@ class AdaptiveInferenceOrchestrator:
             budget_usage=budget_summary,
             termination_reason=term_reason,
             termination_reason_code=stopping_reason_code,
+            error_category=run_error_category,
+            error_message=run_error_message,
             warnings=state.warnings,
             limitations=list(dict.fromkeys(analysis.known_limitations + confidence.known_limitations)),
         )

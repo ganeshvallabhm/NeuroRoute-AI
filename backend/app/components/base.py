@@ -61,12 +61,16 @@ class ComponentError(Exception):
         status: Literal["error", "timeout", "unavailable", "rejected"] = "error",
         error_category: str = "execution_error",
         http_attempts: int = 0,
+        provider: str | None = None,
+        model_id: str | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
         self.status = status
         self.error_category = error_category
         self.http_attempts = http_attempts
+        self.provider = provider
+        self.model_id = model_id
 
 
 class BaseComponent(ABC):
@@ -83,6 +87,10 @@ class BaseComponent(ABC):
 
     def __init__(self, *, timeout_seconds: float = 10.0) -> None:
         self.timeout_seconds = timeout_seconds
+
+    def adapter_endpoint(self) -> tuple[str, str, bool] | None:
+        """Return (provider, base_url, is_configured) if backed by a model adapter."""
+        return None
 
     def descriptor(self) -> ComponentDescriptor:
         """Return schema-backed component descriptor for API discovery and DAG validation."""
@@ -167,6 +175,8 @@ class BaseComponent(ABC):
                 category=self.category,
                 status=exc.status,
                 latency_ms=elapsed,
+                provider=exc.provider,
+                model_id=exc.model_id,
                 is_model_call=self.uses_llm,
                 error_category=exc.error_category,
                 error_message=exc.message[:300],

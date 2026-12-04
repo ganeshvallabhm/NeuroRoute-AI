@@ -767,9 +767,19 @@ class BenchmarkRunner:
                 thinking_tokens = response.thinking_tokens
                 total_tokens = response.total_tokens
                 escalations = response.budget_usage.used_escalations
-                cost_status = response.cost_status
-                actual_cost = response.actual_billed_cost_usd
-                estimated_cost = response.estimated_equivalent_cost_usd
+                if logical_model_calls == 0 and status == "completed":
+                    cost_status = "not_applicable"
+                    actual_cost = 0.0
+                    estimated_cost = 0.0
+                elif status != "completed":
+                    cost_status = "unknown"
+                    actual_cost = None
+                    estimated_cost = None
+                else:
+                    cost_status = response.cost_status
+                    actual_cost = response.actual_billed_cost_usd
+                    estimated_cost = response.estimated_equivalent_cost_usd
+
                 quota_warning = next(
                     (
                         warning for warning in response.warnings
@@ -778,17 +788,44 @@ class BenchmarkRunner:
                     ),
                     None,
                 )
-                if quota_warning is not None:
+                if quota_warning is not None or response.error_category == "rate_limited":
                     error_category = "rate_limited"
-                    error_message = sanitize_error_message(quota_warning, max_length=500)
+                    error_message = sanitize_error_message(
+                        quota_warning or response.error_message or response.termination_reason,
+                        max_length=500,
+                    )
+                elif status != "completed":
+                    error_category = response.error_category or "execution_error"
+                    error_message = sanitize_error_message(
+                        response.error_message or response.termination_reason,
+                        max_length=500,
+                    )
+
                 if response.workflow_graph.nodes:
+                    def _slot_for_node(component_id: str) -> str | None:
+                        if component_id.startswith("model."):
+                            return component_id.removeprefix("model.")
+                        if component_id == "tool.vision_handler":
+                            return "vision"
+                        return None
+
                     model_slots = list(
                         dict.fromkeys(
-                            node.component_id.removeprefix("model.")
+                            slot
                             for node in response.workflow_graph.nodes
-                            if node.status == "completed" and node.component_id.startswith("model.")
+                            if node.status == "completed"
+                            and (slot := _slot_for_node(node.component_id)) is not None
                         )
                     )
+                    if not model_slots:
+                        model_slots = list(
+                            dict.fromkeys(
+                                slot
+                                for node in response.workflow_graph.nodes
+                                if node.status in {"failed", "timeout"}
+                                and (slot := _slot_for_node(node.component_id)) is not None
+                            )
+                        )
                     if model_slots:
                         adapters = [
                             self._adapter_registry.get_adapter(slot)  # type: ignore[arg-type]
@@ -951,6 +988,7 @@ class BenchmarkRunner:
                     latency_ms=record.latency_ms,
                     model_calls=record.logical_model_calls,
                     total_tokens=record.total_tokens,
+                    cost_status=record.cost_status,
                     actual_billed_cost_usd=record.actual_billed_cost_usd,
                     estimated_equivalent_cost_usd=record.estimated_equivalent_cost_usd,
                 )
@@ -1028,16 +1066,17 @@ class BenchmarkRunner:
         writer.writeheader()
         for result in results:
             values = result.model_dump(mode="json")
-            writer.writerow(
+            row_values = {field: values.get(field) for field in fields}
+            row_values.update(
                 {
                     "session_id": session.session_id,
                     "dataset_id": session.dataset_id,
                     "dataset_version": session.dataset_version,
                     "suite": session.suite,
-                    **{field: values.get(field) for field in fields},
                     "passed": result.grade.get("passed"),
                 }
             )
+            writer.writerow(row_values)
         return buffer.getvalue()
 
     async def shutdown(self) -> None:

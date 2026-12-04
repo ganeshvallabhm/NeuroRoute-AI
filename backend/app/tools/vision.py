@@ -159,6 +159,10 @@ class VisionHandlerComponent(BaseComponent):
         self._call_guard = call_guard
         self._settings = settings
 
+    def adapter_endpoint(self) -> tuple[str, str, bool] | None:
+        adapter = self._adapter_registry.get_adapter("vision")
+        return adapter.provider, adapter.base_url, adapter.is_configured()
+
     async def _run(self, parsed_input: BaseModel) -> tuple[BaseModel, dict[str, Any]]:
         assert isinstance(parsed_input, VisionInput)
         try:
@@ -205,6 +209,8 @@ class VisionHandlerComponent(BaseComponent):
                 status=mapped_status,  # type: ignore[arg-type]
                 error_category=exc.error_category,
                 http_attempts=exc.attempts or 0,
+                provider=adapter.provider,
+                model_id=adapter.model_id,
             ) from exc
 
         output = VisionOutput(

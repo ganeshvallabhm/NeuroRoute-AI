@@ -62,7 +62,12 @@ class VerifierOutput(BaseModel):
     usage: TokenUsage
 
 
-def _map_adapter_error(exc: AdapterError) -> ComponentError:
+def _map_adapter_error(
+    exc: AdapterError,
+    *,
+    provider: str | None = None,
+    model_id: str | None = None,
+) -> ComponentError:
     if exc.error_category in {"unconfigured", "model_unavailable"}:
         status: Literal["error", "timeout", "unavailable", "rejected"] = "unavailable"
     elif exc.error_category == "timeout":
@@ -74,6 +79,8 @@ def _map_adapter_error(exc: AdapterError) -> ComponentError:
         status=status,
         error_category=exc.error_category,
         http_attempts=exc.attempts or 0,
+        provider=provider,
+        model_id=model_id,
     )
 
 
@@ -88,7 +95,11 @@ async def _execute_guarded_slot(
     try:
         return await call_guard.call_adapter(adapter, request)
     except AdapterError as exc:
-        mapped = _map_adapter_error(exc)
+        mapped = _map_adapter_error(
+            exc,
+            provider=adapter.provider,
+            model_id=adapter.model_id,
+        )
         raise mapped from exc
 
 
@@ -120,6 +131,10 @@ class ModelSlotComponent(BaseComponent):
         self.capabilities = capabilities
         self._adapter_registry = adapter_registry
         self._call_guard = call_guard
+
+    def adapter_endpoint(self) -> tuple[str, str, bool] | None:
+        adapter = self._adapter_registry.get_adapter(self.slot)
+        return adapter.provider, adapter.base_url, adapter.is_configured()
 
     async def _run(self, parsed_input: BaseModel) -> tuple[BaseModel, dict[str, Any]]:
         assert isinstance(parsed_input, ModelTextInput)
@@ -181,6 +196,10 @@ class VerifierModelComponent(BaseComponent):
         super().__init__(timeout_seconds=timeout_seconds)
         self._adapter_registry = adapter_registry
         self._call_guard = call_guard
+
+    def adapter_endpoint(self) -> tuple[str, str, bool] | None:
+        adapter = self._adapter_registry.get_adapter("verifier")
+        return adapter.provider, adapter.base_url, adapter.is_configured()
 
     async def _run(self, parsed_input: BaseModel) -> tuple[BaseModel, dict[str, Any]]:
         assert isinstance(parsed_input, VerifierInput)

@@ -604,4 +604,102 @@ describe("NeuroRoute premium frontend", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume session" }));
     expect(await screen.findByRole("button", { name: "Cancel at safe boundary" })).toBeInTheDocument();
   });
+
+  it("separates unsupported vision cases and failed provider costs in Benchmark Lab", async () => {
+    const fetch = mockBaseFetch();
+    const session = {
+      session_id: "session-outage",
+      dataset_id: "neuroroute-smoke",
+      dataset_version: "1.0.0",
+      suite: "smoke",
+      status: "completed",
+      configuration: {},
+      model_configuration: {},
+      progress_completed: 6,
+      progress_total: 6,
+      current_case_id: null,
+      current_pipeline: null,
+      elapsed_execution_ms: 4200,
+      estimated_model_calls: 16,
+      maximum_model_calls: 23,
+      aggregates: {},
+      error_message: null,
+      created_at: "2026-12-04T10:00:00Z",
+      started_at: "2026-12-04T10:00:00Z",
+      completed_at: "2026-12-04T10:00:04Z",
+    };
+    const results = [
+      {
+        result_id: "r1", case_id: "smoke-factual", pipeline: "fixed_lightweight", category: "factual",
+        status: "failed", answer: null, grade: { case_id: "smoke-factual", passed: false, completed: false, checks: { execution_completed: false }, failure_reason: "Failed" },
+        model_provider: "gemini", model_id: "gemini-3.5-flash-lite", logical_model_calls: 1, budget_model_calls_reserved: 1, http_attempts: 2, latency_ms: 1900,
+        input_tokens: null, output_tokens: null, thinking_tokens: null, total_tokens: null, provider_total_tokens: null, escalations: 0,
+        cost_status: "unknown", actual_billed_cost_usd: null, estimated_equivalent_cost_usd: null, error_category: "unreachable", error_message: "Network connection failed (ConnectError).",
+      },
+      {
+        result_id: "r2", case_id: "smoke-factual", pipeline: "fixed_advanced", category: "factual",
+        status: "failed", answer: null, grade: { case_id: "smoke-factual", passed: false, completed: false, checks: { execution_completed: false }, failure_reason: "Failed" },
+        model_provider: "gemini", model_id: "gemini-3-flash-preview", logical_model_calls: 1, budget_model_calls_reserved: 1, http_attempts: 2, latency_ms: 1950,
+        input_tokens: null, output_tokens: null, thinking_tokens: null, total_tokens: null, provider_total_tokens: null, escalations: 0,
+        cost_status: "unknown", actual_billed_cost_usd: null, estimated_equivalent_cost_usd: null, error_category: "unreachable", error_message: "Network connection failed (ConnectError).",
+      },
+      {
+        result_id: "r3", case_id: "smoke-factual", pipeline: "adaptive", category: "factual",
+        status: "failed", answer: null, grade: { case_id: "smoke-factual", passed: false, completed: false, checks: { execution_completed: false }, failure_reason: "Failed" },
+        model_provider: "gemini", model_id: "gemini-3.5-flash-lite", logical_model_calls: 1, budget_model_calls_reserved: 1, http_attempts: 2, latency_ms: 1920,
+        input_tokens: null, output_tokens: null, thinking_tokens: null, total_tokens: null, provider_total_tokens: null, escalations: 0,
+        cost_status: "unknown", actual_billed_cost_usd: null, estimated_equivalent_cost_usd: null, error_category: "unreachable", error_message: "Network connection failed (ConnectError).",
+      },
+      {
+        result_id: "r4", case_id: "smoke-vision", pipeline: "fixed_lightweight", category: "vision",
+        status: "unsupported", answer: null, grade: { case_id: "smoke-vision", passed: false, completed: false, checks: { execution_completed: false }, failure_reason: "Unsupported" },
+        model_provider: null, model_id: null, logical_model_calls: 0, budget_model_calls_reserved: 0, http_attempts: 0, latency_ms: 0,
+        input_tokens: null, output_tokens: null, thinking_tokens: null, total_tokens: null, provider_total_tokens: null, escalations: 0,
+        cost_status: "not_applicable", actual_billed_cost_usd: null, estimated_equivalent_cost_usd: null, error_category: "unsupported_modality", error_message: "Fixed text-only pipeline",
+      },
+      {
+        result_id: "r5", case_id: "smoke-vision", pipeline: "fixed_advanced", category: "vision",
+        status: "unsupported", answer: null, grade: { case_id: "smoke-vision", passed: false, completed: false, checks: { execution_completed: false }, failure_reason: "Unsupported" },
+        model_provider: null, model_id: null, logical_model_calls: 0, budget_model_calls_reserved: 0, http_attempts: 0, latency_ms: 0,
+        input_tokens: null, output_tokens: null, thinking_tokens: null, total_tokens: null, provider_total_tokens: null, escalations: 0,
+        cost_status: "not_applicable", actual_billed_cost_usd: null, estimated_equivalent_cost_usd: null, error_category: "unsupported_modality", error_message: "Fixed text-only pipeline",
+      },
+      {
+        result_id: "r6", case_id: "smoke-vision", pipeline: "adaptive", category: "vision",
+        status: "completed", answer: "red triangle", grade: { case_id: "smoke-vision", passed: true, completed: true, checks: { accepted_answer_matches: true }, failure_reason: null },
+        model_provider: "gemini", model_id: "gemini-3.5-flash-lite", logical_model_calls: 1, budget_model_calls_reserved: 1, http_attempts: 1, latency_ms: 900,
+        input_tokens: 10, output_tokens: 2, thinking_tokens: null, total_tokens: 12, provider_total_tokens: 12, escalations: 0,
+        cost_status: "free_tier", actual_billed_cost_usd: 0.0, estimated_equivalent_cost_usd: null, error_category: null, error_message: null,
+      },
+    ];
+    fetch.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/health")) {
+        return new Response(JSON.stringify({ status: "ok", service: "NeuroRoute AI", version: "0.3.0", environment: "development", phase: "Phase 5A", timestamp: "2026-12-04T10:00:00Z", configured_slots: 4, total_slots: 4 }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/documents")) {
+        return new Response(JSON.stringify({ documents: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/datasets")) {
+        return new Response(JSON.stringify([{ dataset_id: "neuroroute-smoke", version: "1.0.0", suite: "smoke", case_count: 6, category_counts: { arithmetic: 1, factual: 1, document: 1, compound: 1, json: 1, vision: 1 } }]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v1/benchmarks/sessions?")) {
+        return new Response(JSON.stringify({ sessions: [session] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-outage")) {
+        return new Response(JSON.stringify(session), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-outage/results")) {
+        return new Response(JSON.stringify(results), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Benchmark Lab" }));
+    expect(await screen.findByText(/A completed session indicates all scheduled pairs finished/)).toBeInTheDocument();
+    expect(screen.getByText(/1 unsupported-modality case reported separately/)).toBeInTheDocument();
+    expect(screen.getByText("Adaptive-only modality coverage")).toBeInTheDocument();
+    expect(screen.getAllByText(/0% · 0\/1 calls/)).toHaveLength(3);
+  });
 });

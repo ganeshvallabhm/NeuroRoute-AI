@@ -60,10 +60,13 @@ def resolve_usage_costs(
     model_id: str | None,
     is_model_call: bool,
     settings: Settings,
+    status: str = "success",
 ) -> tuple[float | None, float | None, CostStatus]:
     """Separate actual billed cost, estimated equivalent cost, and unknown cost status."""
     if not is_model_call:
         return 0.0, 0.0, "not_applicable"
+    if status != "success":
+        return None, None, "unknown"
 
     if usage is not None and usage.cost_status == "free_tier" and usage.actual_billed_cost_usd == 0.0:
         return 0.0, usage.estimated_equivalent_cost_usd, "free_tier"
@@ -153,6 +156,7 @@ class TelemetryService:
                     model_id=item.model_id,
                     is_model_call=item.is_model_call,
                     settings=self._settings,
+                    status=item.status,
                 )
                 in_tok = item.usage.prompt_tokens if item.usage else None
                 out_tok = item.usage.completion_tokens if item.usage else None
@@ -290,6 +294,20 @@ class TelemetryService:
             for stats in sorted(component_stats.values(), key=lambda x: x["component_id"])
         ]
 
+        model_executions = [
+            ex for ex in executions if ex.component_category in {"model", "verifier", "vision"}
+        ]
+        known_model_executions = [
+            ex
+            for ex in model_executions
+            if ex.status == "success" and ex.cost_status != "unknown"
+        ]
+        unknown_model_executions = [
+            ex
+            for ex in model_executions
+            if ex.status != "success" or ex.cost_status == "unknown"
+        ]
+
         return {
             "total_runs": len(runs),
             "total_component_executions": len(executions),
@@ -312,26 +330,16 @@ class TelemetryService:
             "cost_coverage": {
                 "value": (
                     _safe_sum_floats([ex.estimated_equivalent_cost_usd for ex in executions])
-                    if not any(ex.component_category == "model" and ex.cost_status == "unknown" for ex in executions)
+                    if not unknown_model_executions
                     else None
                 ),
-                "known_model_calls": sum(
-                    1 for ex in executions
-                    if ex.component_category == "model" and ex.cost_status != "unknown"
-                ),
-                "unknown_model_calls": sum(
-                    1 for ex in executions
-                    if ex.component_category == "model" and ex.cost_status == "unknown"
-                ),
-                "complete": not any(
-                    ex.component_category == "model" and ex.cost_status == "unknown"
-                    for ex in executions
-                ),
+                "known_model_calls": len(known_model_executions),
+                "unknown_model_calls": len(unknown_model_executions),
+                "complete": not unknown_model_executions,
             },
             "usage_missing_count": sum(
-                1 for ex in executions
-                if ex.component_category == "model"
-                and ex.provider_total_tokens is None
+                1 for ex in model_executions
+                if ex.provider_total_tokens is None
             ),
             "components": per_component,
         }

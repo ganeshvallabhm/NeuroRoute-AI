@@ -232,3 +232,72 @@ def test_lightweight_server_error_escalates_once_but_rate_limit_does_not() -> No
     ).json()
     assert quota_body["execution_status"] == "failed"
     assert quota_body["escalation_events"] == []
+    assert quota_body["error_category"] == "rate_limited"
+
+
+def test_provider_outage_blocks_same_provider_escalation_but_allows_independent_fallback() -> None:
+    # 1. Same-provider DNS/network failure (ConnectError) blocks wasted same-provider escalation
+    same_provider_calls = 0
+
+    def outage_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal same_provider_calls
+        same_provider_calls += 1
+        raise httpx.ConnectError("DNS lookup failed", request=request)
+
+    outage_app = create_app(
+        settings=_gemini_settings(neuroroute_max_transient_retries=0),
+        transport=httpx.MockTransport(outage_handler),
+    )
+    outage_client = TestClient(outage_app)
+    res = outage_client.post(
+        "/api/v1/infer",
+        json={"query": "What is the capital of France?", "optimization_preference": "balanced"},
+    ).json()
+    assert same_provider_calls == 1
+    assert res["execution_status"] == "failed"
+    assert res["escalation_events"] == []
+    assert res["error_category"] == "unreachable"
+    assert "ConnectError" in (res["error_message"] or "")
+    assert res["termination_reason_code"] == "provider_unavailable"
+
+    # Deterministic calculator still succeeds offline with 0 model calls
+    calc_res = outage_client.post("/api/v1/infer", json={"query": "Calculate 247 * 36"}).json()
+    assert calc_res["final_answer"] == "8892"
+    assert calc_res["model_calls"] == 0
+    assert calc_res["execution_status"] == "completed"
+
+    # 2. Auth failure on Gemini permits fallback to an already configured independent provider
+    def hybrid_handler(request: httpx.Request) -> httpx.Response:
+        if "generativelanguage.googleapis.com" in str(request.url):
+            return httpx.Response(401, json={"error": {"message": "Invalid API key"}})
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "Independent fallback answer"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 4, "total_tokens": 14},
+            },
+        )
+
+    hybrid_app = create_app(
+        settings=_gemini_settings(
+            neuroroute_advanced_provider="openai_compatible",
+            neuroroute_advanced_model_id="llama-3.3-70b-versatile",
+            neuroroute_advanced_base_url="https://api.groq.com/openai/v1",
+            neuroroute_advanced_api_key_env="GROQ_API_KEY",
+            groq_api_key="test-groq-key",
+        ),
+        transport=httpx.MockTransport(hybrid_handler),
+    )
+    hybrid_client = TestClient(hybrid_app)
+    hybrid_res = hybrid_client.post(
+        "/api/v1/infer",
+        json={"query": "What is the capital of France?", "optimization_preference": "balanced"},
+    ).json()
+    assert hybrid_res["execution_status"] == "completed"
+    assert hybrid_res["final_answer"] == "Independent fallback answer"
+    assert len(hybrid_res["escalation_events"]) == 1
+    assert hybrid_res["escalation_events"][0]["succeeded"] is True
+    assert not any(
+        node["component_id"] == "model.verifier" and node["status"] == "completed"
+        for node in hybrid_res["workflow_graph"]["nodes"]
+    )

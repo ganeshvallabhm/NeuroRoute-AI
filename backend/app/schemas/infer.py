@@ -187,6 +187,8 @@ class InferResponse(BaseModel):
     budget_usage: BudgetUsageSummary
     termination_reason: str
     termination_reason_code: str = "completed_initial_workflow"
+    error_category: str | None = None
+    error_message: str | None = None
     warnings: list[str] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
 

@@ -32,6 +32,8 @@ class DAGExecutionState:
     telemetry_items: list[ComponentTelemetryInput] = field(default_factory=list)
     termination_reason: str = "completed"
     warnings: list[str] = field(default_factory=list)
+    failed_provider_endpoints: dict[tuple[str, str], str] = field(default_factory=dict)
+    error_details: list[tuple[str, str, str]] = field(default_factory=list)
 
 
 def _compose_model_prompt(
@@ -281,7 +283,16 @@ class AsyncDAGExecutor:
                 else:
                     node.status = "failed"
                     node.error_message = result.error_message or f"Node {node.node_id} failed."
-                    if result.error_category == "rate_limited":
+                    category = result.error_category or "execution_error"
+                    exec_state.error_details.append(
+                        (node.component_id, category, node.error_message)
+                    )
+                    if category in {"unreachable", "auth_error", "rate_limited"}:
+                        endpoint = component.adapter_endpoint()
+                        if endpoint is not None:
+                            provider, base_url, _configured = endpoint
+                            exec_state.failed_provider_endpoints[(provider, base_url)] = category
+                    if category == "rate_limited":
                         exec_state.warnings.append(
                             f"Provider rate limit hit on {node.component_id}; not retried."
                         )

@@ -1,5 +1,7 @@
 """Mocked integration tests for benchmark pipelines, lifecycle, persistence, limits, and APIs."""
 
+import csv
+import io
 import json
 import time
 
@@ -249,6 +251,19 @@ def test_all_pipelines_use_mocked_inputs_and_persist_actual_adaptive_results(tmp
         assert "dataset_version,suite,case_id,pipeline,category,status,passed" in export_csv.text
         assert "test-key" not in export_json.text
         assert "test-key" not in export_csv.text
+        csv_rows = list(csv.DictReader(io.StringIO(export_csv.text)))
+        assert len(csv_rows) == 18
+        json_by_pair = {
+            (row["case_id"], row["pipeline"]): row for row in export_json.json()["results"]
+        }
+        for csv_row in csv_rows:
+            assert csv_row["session_id"] == session_id
+            assert csv_row["dataset_id"] == "neuroroute-smoke"
+            assert csv_row["dataset_version"] == "1.0.0"
+            assert csv_row["suite"] == "smoke"
+            matched_json = json_by_pair[(csv_row["case_id"], csv_row["pipeline"])]
+            assert csv_row["status"] == matched_json["status"]
+            assert csv_row["passed"] == str(matched_json["grade"]["passed"])
 
 
 def test_budget_pause_resume_skips_completed_pairs_and_prevents_duplicates(tmp_path) -> None:
@@ -479,3 +494,43 @@ def test_resume_records_active_pair_if_result_persistence_failed(tmp_path, monke
         assert results[0]["error_category"] == "interrupted"
         assert results[0]["budget_model_calls_reserved"] == 1
         assert len(requests) == 1
+
+
+def test_adaptive_outage_attribution_and_unknown_failed_cost_coverage(tmp_path) -> None:
+    def connect_error_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("DNS lookup failed", request=request)
+
+    app, _ = _build_app(tmp_path, connect_error_handler)
+    with TestClient(app) as client:
+        started = client.post(
+            "/api/v1/benchmarks/sessions",
+            json={"suite": "smoke", "max_model_calls": 23, "pacing_seconds": 0},
+        )
+        assert started.status_code == 202
+        session_id = started.json()["session_id"]
+        final = _wait_for_status(client, session_id, {"completed", "failed"})
+        assert final["status"] == "completed"
+
+        results = client.get(f"/api/v1/benchmarks/sessions/{session_id}/results").json()
+        by_key = {(item["case_id"], item["pipeline"]): item for item in results}
+
+        arith = by_key[("smoke-arithmetic", "adaptive")]
+        assert arith["status"] == "completed"
+        assert arith["answer"] == "8892"
+        assert arith["logical_model_calls"] == 0
+        assert arith["cost_status"] == "not_applicable"
+
+        factual = by_key[("smoke-factual", "adaptive")]
+        assert factual["status"] == "failed"
+        assert factual["escalations"] == 0
+        assert factual["error_category"] == "unreachable"
+        assert "ConnectError" in (factual["error_message"] or "")
+        assert factual["model_provider"] == "openai_compatible"
+        assert factual["model_id"] == "test-light"
+        assert factual["cost_status"] == "unknown"
+        assert factual["actual_billed_cost_usd"] is None
+
+        adaptive_agg = final["aggregates"]["adaptive"]
+        assert adaptive_agg["cost_coverage"] == 0.0
+        assert adaptive_agg["priced_model_calls"] == 0
+        assert adaptive_agg["unknown_cost_model_calls"] == adaptive_agg["model_calls"]

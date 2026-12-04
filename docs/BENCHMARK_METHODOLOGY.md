@@ -72,8 +72,26 @@ consulted a particular passage.
   independently verified.
 - Token counts and cost values come from adapter/provider usage and the
   configured cost resolver. Missing measurements remain `null`; no values are
-  invented. Cost coverage is the priced-call fraction when logical call counts
-  are known, and is `null` when the fraction cannot be established.
+  invented. Failed model calls and unknown-cost calls never count as priced
+  calls in cost coverage; deterministic zero-call cases are marked
+  `not_applicable`, and configured `free_tier` billing assumptions are
+  explicitly distinguished from independently verified or priced billing. Cost
+  coverage is the priced-call fraction when logical call counts are known, and
+  is `null` when the fraction cannot be established.
+- Provider-aware failure handling separates DNS/network outages
+  (`unreachable`), authentication errors (`auth_error`), and rate limits
+  (`rate_limited`) on a `(provider, base_url)` endpoint from single-model
+  server/transient failures (`500`/`502`/`503`/`504`/`timeout`/`404`). Adaptive
+  escalation blocks wasted retries against the same failing provider endpoint
+  while permitting fallback to an already configured independent healthy
+  provider when policy and budget allow, and preserves deterministic tools
+  offline.
+- A session status of `completed` means all scheduled pairs finished and were
+  persisted, not that provider model calls succeeded. Direct three-pipeline
+  comparisons use only cases supported across all three pipelines; adaptive
+  vision execution is reported separately when fixed baselines are
+  `unsupported`. Failed-request latencies are never mixed into completed-case
+  median or P95 latency statistics.
 - Per-pipeline accuracy is correct graded cases divided by all persisted cases;
   unsupported and failed cases cannot score correct. Completion rate counts
   completed cases. Median and nearest-rank P95 latency use completed cases with

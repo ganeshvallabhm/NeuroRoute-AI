@@ -1086,16 +1086,33 @@ function BenchmarksPage() {
   );
   const reservedCalls = results.reduce((sum, row) => sum + row.budget_model_calls_reserved, 0);
   const seenCaseIds = Array.from(new Set(results.map((row) => row.case_id)));
-  const matchedCaseIds = seenCaseIds.filter((caseId) =>
+  const allRecordedCaseIds = seenCaseIds.filter((caseId) =>
     benchmarkPipelines.every((pipeline) =>
       results.some((row) => row.case_id === caseId && row.pipeline === pipeline),
     ),
   );
-  const unmatchedCount = seenCaseIds.length - matchedCaseIds.length;
+  const unsupportedModalityCaseIds = allRecordedCaseIds.filter((caseId) =>
+    results.some((row) => row.case_id === caseId && row.status === "unsupported"),
+  );
+  const matchedCaseIds = allRecordedCaseIds.filter(
+    (caseId) => !unsupportedModalityCaseIds.includes(caseId),
+  );
+  const unmatchedCount = seenCaseIds.length - allRecordedCaseIds.length;
   const matchedRows = results.filter((row) => matchedCaseIds.includes(row.case_id));
+  const unsupportedModalityRows = results.filter((row) =>
+    unsupportedModalityCaseIds.includes(row.case_id),
+  );
   const rowsForPipeline = (pipeline: BenchmarkPipeline) =>
     matchedRows.filter((row) => row.pipeline === pipeline);
   const commonCount = matchedCaseIds.length;
+  const failedPairCount = results.filter(
+    (row) => row.status === "failed" || row.status === "budget_exhausted",
+  ).length;
+  const completedPairCount = results.filter((row) => row.status === "completed").length;
+  const unsupportedPairCount = results.filter((row) => row.status === "unsupported").length;
+  const hasUnreachableProviderError = results.some(
+    (row) => row.error_category === "unreachable",
+  );
   const matchedCategories = Array.from(new Set(
     matchedRows.map((row) => row.category),
   )).sort((left, right) => left.localeCompare(right));
@@ -1131,6 +1148,14 @@ function BenchmarksPage() {
     const allCallsKnown = calls.unknown === 0;
     const pricedCalls = rows.reduce((sum, row) => {
       const callCount = row.logical_model_calls ?? 0;
+      if (
+        callCount <= 0
+        || row.status !== "completed"
+        || row.cost_status === "unknown"
+        || row.cost_status === "not_applicable"
+      ) {
+        return sum;
+      }
       return row.actual_billed_cost_usd !== null || row.estimated_equivalent_cost_usd !== null
         ? sum + callCount
         : sum;
@@ -1138,7 +1163,15 @@ function BenchmarksPage() {
     const costCoverage = allCallsKnown && modelCallTotal !== null && modelCallTotal > 0
       ? pricedCalls / modelCallTotal
       : null;
-    const costStatuses = Array.from(new Set(rows.map((row) => row.cost_status)));
+    const costStatuses = Array.from(
+      new Set(
+        rows.map((row) =>
+          row.cost_status === "free_tier"
+            ? "free_tier (configured assumption)"
+            : row.cost_status,
+        ),
+      ),
+    );
     const showSum = (value: { total: number; reported: number; unknown: number }) =>
       !rows.length
         ? "Unavailable"
@@ -1305,6 +1338,13 @@ function BenchmarksPage() {
               <span>Current case</span><strong>{session.current_case_id ?? "Not currently reported"}</strong>
             </div>
             {session.status === "quota_exhausted" ? <div className="inline-notice inline-notice--warning" role="alert"><CircleAlert aria-hidden="true" />Provider quota/rate limit reached. No automatic retry or resume is available.</div> : null}
+            {session.status === "completed" && failedPairCount > 0 ? (
+              <div className="inline-notice inline-notice--warning" role="alert">
+                <CircleAlert aria-hidden="true" />
+                Session execution finished ({completedPairCount} completed, {failedPairCount} failed, {unsupportedPairCount} unsupported). A completed session indicates all scheduled pairs finished, not that provider inference succeeded.
+                {hasUnreachableProviderError ? " Provider connectivity/DNS failure affected external model requests (provider-outage run)." : ""}
+              </div>
+            ) : null}
             {session.error_message ? <div className="inline-notice inline-notice--warning" role="alert">{session.error_message}</div> : null}
             <div className="benchmark-toolbar__actions">
               {isActive ? <button type="button" className="button-like button-like--danger" disabled={canceling} onClick={() => void cancelCurrentBenchmark()}>{canceling ? <span className="button-spinner" /> : <Square aria-hidden="true" />}{canceling ? "Requesting…" : "Cancel at safe boundary"}</button> : null}
@@ -1325,7 +1365,7 @@ function BenchmarksPage() {
         )}
       </Panel>
 
-      <Panel title="Three-pipeline comparison" subtitle={commonCount ? `Matched cohort: ${commonCount} case${commonCount === 1 ? "" : "s"} available in all three pipelines${unmatchedCount ? ` · ${unmatchedCount} unmatched case IDs excluded` : ""}.` : "Only cases recorded for all three pipelines are compared."}>
+      <Panel title="Three-pipeline comparison" subtitle={commonCount ? `Matched supported cohort: ${commonCount} case${commonCount === 1 ? "" : "s"} supported across all three pipelines${unsupportedModalityCaseIds.length ? ` · ${unsupportedModalityCaseIds.length} unsupported-modality case reported separately` : ""}${unmatchedCount ? ` · ${unmatchedCount} unmatched case IDs excluded` : ""}.` : "Only cases supported and recorded across all three pipelines are compared."}>
         {commonCount ? (
           <div className="benchmark-comparison-table-wrap">
             <table className="data-table benchmark-comparison-table">
@@ -1333,8 +1373,8 @@ function BenchmarksPage() {
               <tbody>
                 <tr><th>Correctness</th>{metricRows.map((item) => <td key={item.pipeline}>{item.accuracy}</td>)}</tr>
                 <tr><th>Task completion</th>{metricRows.map((item) => <td key={item.pipeline}>{item.completion}</td>)}</tr>
-                <tr><th>Median latency</th>{metricRows.map((item) => <td key={item.pipeline}>{item.median}<small>{item.latencyCoverage}</small></td>)}</tr>
-                <tr><th>P95 latency</th>{metricRows.map((item) => <td key={item.pipeline}>{item.p95}<small>{item.latencyCoverage}</small></td>)}</tr>
+                <tr><th>Completed-case median latency</th>{metricRows.map((item) => <td key={item.pipeline}>{item.median}<small>{item.latencyCoverage}</small></td>)}</tr>
+                <tr><th>Completed-case P95 latency</th>{metricRows.map((item) => <td key={item.pipeline}>{item.p95}<small>{item.latencyCoverage}</small></td>)}</tr>
                 <tr><th>Logical model calls</th>{metricRows.map((item) => <td key={item.pipeline}>{item.calls}</td>)}</tr>
                 <tr><th>Provider HTTP attempts</th>{metricRows.map((item) => <td key={item.pipeline}>{item.attempts}</td>)}</tr>
                 <tr><th>Input tokens</th>{metricRows.map((item) => <td key={item.pipeline}>{item.inputTokens}</td>)}</tr>
@@ -1352,13 +1392,37 @@ function BenchmarksPage() {
 
       <div className="benchmark-charts-grid">
         <BenchmarkBars title="Accuracy · matched cases" suffix="%" values={metricRows.map((item) => ({ label: benchmarkPipelineLabels[item.pipeline], value: item.accuracyValue, detail: `${item.passed}/${commonCount} correct`, tone: item.pipeline === "adaptive" ? "violet" : undefined }))} />
-        <BenchmarkBars title="Latency · median and P95" suffix=" ms" values={metricRows.flatMap((item) => [
+        <BenchmarkBars title="Completed-case latency · median and P95" suffix=" ms" values={metricRows.flatMap((item) => [
           { label: `${benchmarkPipelineLabels[item.pipeline]} · median`, value: item.medianValue, detail: item.latencyCoverage, tone: item.pipeline === "adaptive" ? "violet" : undefined },
           { label: `${benchmarkPipelineLabels[item.pipeline]} · P95`, value: item.p95Value, detail: item.latencyCoverage, tone: "cyan" },
         ])} />
         <BenchmarkBars title="Logical model calls" values={metricRows.map((item) => ({ label: benchmarkPipelineLabels[item.pipeline], value: item.callsValue, detail: `${item.rows.length} matched cases`, tone: item.pipeline === "adaptive" ? "violet" : undefined }))} />
         <BenchmarkBars title="Provider-reported total tokens" values={metricRows.map((item) => ({ label: benchmarkPipelineLabels[item.pipeline], value: item.tokenValue, detail: `${item.rows.filter((row) => row.provider_total_tokens !== null || row.logical_model_calls === 0).length}/${item.rows.length} cases reported`, tone: item.pipeline === "adaptive" ? "violet" : undefined }))} />
       </div>
+
+      {unsupportedModalityCaseIds.length ? (
+        <Panel title="Adaptive-only modality coverage" subtitle="Cases unsupported by fixed text baselines are reported separately from matched comparisons.">
+          <div className="table-scroll"><table className="data-table">
+            <thead><tr><th>Case ID</th><th>Category</th><th>Fixed lightweight</th><th>Fixed advanced</th><th>NeuroRoute adaptive</th><th>Adaptive calls / latency</th></tr></thead>
+            <tbody>{unsupportedModalityCaseIds.map((caseId) => {
+              const rows = unsupportedModalityRows.filter((row) => row.case_id === caseId);
+              const light = rows.find((row) => row.pipeline === "fixed_lightweight");
+              const adv = rows.find((row) => row.pipeline === "fixed_advanced");
+              const adapt = rows.find((row) => row.pipeline === "adaptive");
+              return (
+                <tr key={caseId}>
+                  <td><code>{caseId}</code></td>
+                  <td>{adapt ? (benchmarkCategoryLabels[adapt.category] ?? adapt.category) : "Vision"}</td>
+                  <td><StatePill state={light ? benchmarkOutcome(light).toLowerCase() : "unsupported"} /></td>
+                  <td><StatePill state={adv ? benchmarkOutcome(adv).toLowerCase() : "unsupported"} /></td>
+                  <td><StatePill state={adapt ? benchmarkOutcome(adapt).toLowerCase() : "failed"} /></td>
+                  <td>{adapt ? `${adapt.logical_model_calls ?? "Unknown"} calls · ${adapt.status === "completed" ? benchmarkNumber(adapt.latency_ms, " ms") : "No completed latency"}` : "Unavailable"}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+        </Panel>
+      ) : null}
 
       <Panel title="Task-category performance" subtitle="Grading and completion counts use only matched case IDs.">
         {commonCount ? <div className="table-scroll"><table className="data-table benchmark-category-table">

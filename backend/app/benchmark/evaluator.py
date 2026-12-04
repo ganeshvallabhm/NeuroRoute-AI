@@ -152,6 +152,7 @@ class BenchmarkObservation(BaseModel):
     latency_ms: float | None = Field(default=None, ge=0)
     model_calls: int | None = Field(default=None, ge=0)
     total_tokens: int | None = Field(default=None, ge=0)
+    cost_status: str | None = None
     actual_billed_cost_usd: float | None = Field(default=None, ge=0)
     estimated_equivalent_cost_usd: float | None = Field(default=None, ge=0)
 
@@ -320,11 +321,14 @@ def summarize_observations(
         if observation.model_calls is None:
             unknown_call_count = True
             continue
-        if observation.model_calls == 0:
+        if observation.model_calls == 0 or observation.cost_status == "not_applicable":
+            continue
+        if not observation.completed or observation.cost_status == "unknown":
+            unknown_cost_calls += observation.model_calls
             continue
         has_cost = (
-            observation.actual_billed_cost_usd is not None
-            or observation.estimated_equivalent_cost_usd is not None
+            observation.estimated_equivalent_cost_usd is not None
+            or observation.actual_billed_cost_usd is not None
         )
         if has_cost:
             priced_calls += observation.model_calls

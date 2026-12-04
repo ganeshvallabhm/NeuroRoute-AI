@@ -212,3 +212,53 @@ def test_missing_call_counts_and_empty_metric_inputs_remain_explicit() -> None:
         )
     with pytest.raises(ValueError, match="at least one"):
         summarize_observations([])
+
+
+def test_cost_coverage_excludes_failed_and_unknown_free_tier_calls() -> None:
+    metrics = summarize_observations(
+        [
+            BenchmarkObservation(
+                case_id="priced-ok",
+                completed=True,
+                correct=True,
+                latency_ms=120,
+                model_calls=1,
+                total_tokens=20,
+                cost_status="estimated",
+                estimated_equivalent_cost_usd=0.02,
+            ),
+            BenchmarkObservation(
+                case_id="unknown-free-tier",
+                completed=True,
+                correct=True,
+                latency_ms=140,
+                model_calls=1,
+                total_tokens=20,
+                cost_status="unknown",
+                actual_billed_cost_usd=0.0,
+            ),
+            BenchmarkObservation(
+                case_id="failed-call",
+                completed=False,
+                correct=False,
+                latency_ms=200,
+                model_calls=2,
+                cost_status="unknown",
+                actual_billed_cost_usd=0.0,
+            ),
+            BenchmarkObservation(
+                case_id="deterministic-zero-calls",
+                completed=True,
+                correct=True,
+                latency_ms=1,
+                model_calls=0,
+                cost_status="not_applicable",
+                actual_billed_cost_usd=0.0,
+                estimated_equivalent_cost_usd=0.0,
+            ),
+        ]
+    )
+
+    assert metrics.priced_model_calls == 1
+    assert metrics.unknown_cost_model_calls == 3
+    assert metrics.cost_coverage == pytest.approx(1 / 4)
