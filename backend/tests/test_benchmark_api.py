@@ -144,6 +144,17 @@ def test_datasets_dry_run_and_version_validation_make_no_provider_requests(tmp_p
         assert plan["no_provider_requests_made"] is True
         assert plan["pipelines"][0]["unsupported_cases"] == ["smoke-vision"]
 
+        speed_plan = client.post(
+            "/api/v1/benchmarks/dry-run",
+            json={"suite": "smoke", "optimization_preference": "speed"},
+        ).json()
+        rel_plan = client.post(
+            "/api/v1/benchmarks/dry-run",
+            json={"suite": "smoke", "optimization_preference": "reliability"},
+        ).json()
+        assert speed_plan["estimated_model_calls"] == 15
+        assert rel_plan["estimated_model_calls"] == 19
+
         invalid_version = client.post(
             "/api/v1/benchmarks/dry-run",
             json={"suite": "smoke", "dataset_version": "9.9.9"},
@@ -207,6 +218,11 @@ def test_all_pipelines_use_mocked_inputs_and_persist_actual_adaptive_results(tmp
         assert by_key[("smoke-vision", "fixed_lightweight")]["latency_ms"] is not None
         assert by_key[("smoke-vision", "adaptive")]["status"] == "completed"
         assert by_key[("smoke-arithmetic", "adaptive")]["logical_model_calls"] == 0
+        assert by_key[("smoke-arithmetic", "adaptive")]["total_tokens"] == 0
+        assert by_key[("smoke-arithmetic", "adaptive")]["cost_status"] == "not_applicable"
+        assert session["aggregates"]["adaptive"]["total_tokens"] is not None
+        assert session["aggregates"]["adaptive"]["zero_call_token_cases"] == 1
+        assert session["aggregates"]["adaptive"]["unknown_token_cases"] == 0
         assert by_key[("smoke-arithmetic", "fixed_lightweight")]["latency_ms"] is not None
         assert by_key[("smoke-arithmetic", "fixed_lightweight")]["input_tokens"] == 12
         assert by_key[("smoke-arithmetic", "fixed_lightweight")]["output_tokens"] == 5

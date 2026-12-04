@@ -38,6 +38,7 @@ class ModelRequest(BaseModel):
     messages: list[ModelMessage] = Field(min_length=1)
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int = Field(default=256, ge=1, le=8192)
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
     timeout_seconds: float | None = Field(default=None, gt=0.0, le=120.0)
     image_base64: str | None = None
     image_mime_type: str | None = None

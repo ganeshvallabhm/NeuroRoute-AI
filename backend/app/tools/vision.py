@@ -3,7 +3,7 @@
 import base64
 from dataclasses import dataclass
 import io
-from typing import Any
+from typing import Any, Literal
 
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -113,6 +113,7 @@ class VisionInput(BaseModel):
     content_type: str | None = Field(default=None)
     max_tokens: int = Field(default=256, ge=16, le=2048)
     temperature: float = Field(default=0.1, ge=0.0, le=1.0)
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
 
 
 class VisionOutput(BaseModel):
@@ -192,6 +193,7 @@ class VisionHandlerComponent(BaseComponent):
             messages=[ModelMessage(role="user", content=parsed_input.prompt)],
             temperature=parsed_input.temperature,
             max_tokens=parsed_input.max_tokens,
+            reasoning_effort=parsed_input.reasoning_effort,
             image_base64=validated.base64_data,
             image_mime_type=validated.mime_type,
         )

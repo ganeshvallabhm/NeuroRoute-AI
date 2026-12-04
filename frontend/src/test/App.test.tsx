@@ -701,5 +701,125 @@ describe("NeuroRoute premium frontend", () => {
     expect(screen.getByText(/1 unsupported-modality case reported separately/)).toBeInTheDocument();
     expect(screen.getByText("Adaptive-only modality coverage")).toBeInTheDocument();
     expect(screen.getAllByText(/0% · 0\/1 calls/)).toHaveLength(3);
+    expect(screen.getAllByText("not applicable (unsupported)")).toHaveLength(2);
+  });
+
+  it("displays zero-call tokens, overall modality counts, and measured latency trade-offs honestly", async () => {
+    const fetch = mockBaseFetch();
+    const session = {
+      session_id: "session-tradeoff",
+      dataset_id: "neuroroute-smoke",
+      dataset_version: "1.0.0",
+      suite: "smoke",
+      status: "completed",
+      configuration: {},
+      model_configuration: {},
+      progress_completed: 9,
+      progress_total: 9,
+      current_case_id: null,
+      current_pipeline: null,
+      elapsed_execution_ms: 25000,
+      estimated_model_calls: 16,
+      maximum_model_calls: 23,
+      aggregates: {},
+      error_message: null,
+      created_at: "2026-12-04T11:00:00Z",
+      started_at: "2026-12-04T11:00:00Z",
+      completed_at: "2026-12-04T11:00:25Z",
+    };
+    const results = [
+      {
+        result_id: "t1", case_id: "smoke-arithmetic", pipeline: "fixed_lightweight", category: "arithmetic",
+        status: "completed", answer: "8892", grade: { case_id: "smoke-arithmetic", passed: true, completed: true, checks: { numeric_answer_matches: true }, failure_reason: null },
+        model_provider: "gemini", model_id: "gemini-3.5-flash-lite", logical_model_calls: 1, budget_model_calls_reserved: 1, http_attempts: 1, latency_ms: 1500,
+        input_tokens: 20, output_tokens: 5, thinking_tokens: null, total_tokens: 25, provider_total_tokens: 25, escalations: 0,
+        cost_status: "unknown", actual_billed_cost_usd: 0.0, estimated_equivalent_cost_usd: null, error_category: null, error_message: null,
+      },
+      {
+        result_id: "t2", case_id: "smoke-arithmetic", pipeline: "fixed_advanced", category: "arithmetic",
+        status: "completed", answer: "8892", grade: { case_id: "smoke-arithmetic", passed: true, completed: true, checks: { numeric_answer_matches: true }, failure_reason: null },
+        model_provider: "gemini", model_id: "gemini-3-flash-preview", logical_model_calls: 1, budget_model_calls_reserved: 1, http_attempts: 1, latency_ms: 6000,
+        input_tokens: 20, output_tokens: 5, thinking_tokens: 40, total_tokens: 65, provider_total_tokens: 65, escalations: 0,
+        cost_status: "unknown", actual_billed_cost_usd: 0.0, estimated_equivalent_cost_usd: null, error_category: null, error_message: null,
+      },
+      {
+        result_id: "t3", case_id: "smoke-arithmetic", pipeline: "adaptive", category: "arithmetic",
+        status: "completed", answer: "8892", grade: { case_id: "smoke-arithmetic", passed: true, completed: true, checks: { numeric_answer_matches: true }, failure_reason: null },
+        model_provider: null, model_id: null, logical_model_calls: 0, budget_model_calls_reserved: 0, http_attempts: 0, latency_ms: 20,
+        input_tokens: null, output_tokens: null, thinking_tokens: null, total_tokens: null, provider_total_tokens: null, escalations: 0,
+        cost_status: "not_applicable", actual_billed_cost_usd: 0.0, estimated_equivalent_cost_usd: 0.0, error_category: null, error_message: null,
+      },
+      {
+        result_id: "t4", case_id: "smoke-document", pipeline: "fixed_lightweight", category: "document",
+        status: "completed", answer: "90 days", grade: { case_id: "smoke-document", passed: true, completed: true, checks: { accepted_answer_matches: true }, failure_reason: null },
+        model_provider: "gemini", model_id: "gemini-3.5-flash-lite", logical_model_calls: 1, budget_model_calls_reserved: 1, http_attempts: 1, latency_ms: 1200,
+        input_tokens: 80, output_tokens: 12, thinking_tokens: null, total_tokens: 92, provider_total_tokens: 92, escalations: 0,
+        cost_status: "unknown", actual_billed_cost_usd: 0.0, estimated_equivalent_cost_usd: null, error_category: null, error_message: null,
+      },
+      {
+        result_id: "t5", case_id: "smoke-document", pipeline: "fixed_advanced", category: "document",
+        status: "completed", answer: "90 days", grade: { case_id: "smoke-document", passed: true, completed: true, checks: { accepted_answer_matches: true }, failure_reason: null },
+        model_provider: "gemini", model_id: "gemini-3-flash-preview", logical_model_calls: 1, budget_model_calls_reserved: 1, http_attempts: 1, latency_ms: 7000,
+        input_tokens: 80, output_tokens: 12, thinking_tokens: 90, total_tokens: 182, provider_total_tokens: 182, escalations: 0,
+        cost_status: "unknown", actual_billed_cost_usd: 0.0, estimated_equivalent_cost_usd: null, error_category: null, error_message: null,
+      },
+      {
+        result_id: "t6", case_id: "smoke-document", pipeline: "adaptive", category: "document",
+        status: "completed", answer: "90 days", grade: { case_id: "smoke-document", passed: true, completed: true, checks: { accepted_answer_matches: true }, failure_reason: null },
+        model_provider: "gemini", model_id: "gemini-3-flash-preview", logical_model_calls: 3, budget_model_calls_reserved: 3, http_attempts: 3, latency_ms: 18000,
+        input_tokens: 200, output_tokens: 30, thinking_tokens: 150, total_tokens: 380, provider_total_tokens: 380, escalations: 1,
+        cost_status: "unknown", actual_billed_cost_usd: 0.0, estimated_equivalent_cost_usd: null, error_category: null, error_message: null,
+      },
+      {
+        result_id: "t7", case_id: "smoke-vision", pipeline: "fixed_lightweight", category: "vision",
+        status: "unsupported", answer: null, grade: { case_id: "smoke-vision", passed: false, completed: false, checks: { execution_completed: false }, failure_reason: "Unsupported" },
+        model_provider: null, model_id: null, logical_model_calls: 0, budget_model_calls_reserved: 0, http_attempts: 0, latency_ms: 0,
+        input_tokens: null, output_tokens: null, thinking_tokens: null, total_tokens: null, provider_total_tokens: null, escalations: 0,
+        cost_status: "not_applicable", actual_billed_cost_usd: null, estimated_equivalent_cost_usd: null, error_category: "unsupported_modality", error_message: "Unsupported",
+      },
+      {
+        result_id: "t8", case_id: "smoke-vision", pipeline: "fixed_advanced", category: "vision",
+        status: "unsupported", answer: null, grade: { case_id: "smoke-vision", passed: false, completed: false, checks: { execution_completed: false }, failure_reason: "Unsupported" },
+        model_provider: null, model_id: null, logical_model_calls: 0, budget_model_calls_reserved: 0, http_attempts: 0, latency_ms: 0,
+        input_tokens: null, output_tokens: null, thinking_tokens: null, total_tokens: null, provider_total_tokens: null, escalations: 0,
+        cost_status: "not_applicable", actual_billed_cost_usd: null, estimated_equivalent_cost_usd: null, error_category: "unsupported_modality", error_message: "Unsupported",
+      },
+      {
+        result_id: "t9", case_id: "smoke-vision", pipeline: "adaptive", category: "vision",
+        status: "completed", answer: "red triangle", grade: { case_id: "smoke-vision", passed: true, completed: true, checks: { accepted_answer_matches: true }, failure_reason: null },
+        model_provider: "gemini", model_id: "gemini-3.5-flash-lite", logical_model_calls: 1, budget_model_calls_reserved: 1, http_attempts: 1, latency_ms: 1900,
+        input_tokens: 900, output_tokens: 6, thinking_tokens: null, total_tokens: 906, provider_total_tokens: 906, escalations: 0,
+        cost_status: "unknown", actual_billed_cost_usd: 0.0, estimated_equivalent_cost_usd: null, error_category: null, error_message: null,
+      },
+    ];
+    fetch.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/health")) {
+        return new Response(JSON.stringify({ status: "ok", service: "NeuroRoute AI", version: "0.3.0", environment: "development", phase: "Phase 5A", timestamp: "2026-12-04T11:00:00Z", configured_slots: 4, total_slots: 4 }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/documents")) {
+        return new Response(JSON.stringify({ documents: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/datasets")) {
+        return new Response(JSON.stringify([{ dataset_id: "neuroroute-smoke", version: "1.0.0", suite: "smoke", case_count: 6, category_counts: { arithmetic: 1, factual: 1, document: 1, compound: 1, json: 1, vision: 1 } }]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v1/benchmarks/sessions?")) {
+        return new Response(JSON.stringify({ sessions: [session] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-tradeoff")) {
+        return new Response(JSON.stringify(session), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-tradeoff/results")) {
+        return new Response(JSON.stringify(results), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Benchmark Lab" }));
+    expect(await screen.findByText(/Measured trade-offs:/)).toBeInTheDocument();
+    expect(screen.getByText(/Small-sample limitation:/)).toBeInTheDocument();
+    expect(screen.getByText("0 tokens (no model call)")).toBeInTheDocument();
+    expect(screen.getByText(/3\/3 correct \(100%\)/)).toBeInTheDocument();
   });
 });

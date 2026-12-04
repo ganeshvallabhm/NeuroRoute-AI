@@ -71,13 +71,16 @@ consulted a particular passage.
   unknown. Provider-side billing or processing outside the client cannot be
   independently verified.
 - Token counts and cost values come from adapter/provider usage and the
-  configured cost resolver. Missing measurements remain `null`; no values are
-  invented. Failed model calls and unknown-cost calls never count as priced
-  calls in cost coverage; deterministic zero-call cases are marked
-  `not_applicable`, and configured `free_tier` billing assumptions are
-  explicitly distinguished from independently verified or priced billing. Cost
-  coverage is the priced-call fraction when logical call counts are known, and
-  is `null` when the fraction cannot be established.
+  configured cost resolver. Missing provider usage remains `null` and preserves
+  `total_tokens = null` at the aggregate level. Completed zero-call
+  deterministic executions contribute `0` confirmed provider tokens
+  (`zero_call_token_cases`), while unsupported baseline modalities are accounted
+  separately as `not_applicable_token_cases`. Failed model calls and unknown-cost
+  calls never count as priced calls in cost coverage; deterministic zero-call
+  cases are marked `not_applicable`, and configured `free_tier` billing
+  assumptions are explicitly distinguished from independently verified or priced
+  billing. Cost coverage is the priced-call fraction when logical call counts
+  are known, and is `null` when the fraction cannot be established.
 - Provider-aware failure handling separates DNS/network outages
   (`unreachable`), authentication errors (`auth_error`), and rate limits
   (`rate_limited`) on a `(provider, base_url)` endpoint from single-model
@@ -96,10 +99,25 @@ consulted a particular passage.
   unsupported and failed cases cannot score correct. Completion rate counts
   completed cases. Median and nearest-rank P95 latency use completed cases with
   measured latency. Metric coverage counts are included in aggregates.
-- The dry-run estimate is a planning estimate, not a measured result. Fixed
-  pipelines estimate one logical call per configured text case. Adaptive
-  estimates initial calls by category; verification and escalation may add
-  calls. Vision availability affects the estimate.
+- The dry-run estimate is a planning estimate scaled by optimization
+  preference (`speed`, `cost_efficiency`, `balanced`, `reliability`), not a
+  measured result. Fixed pipelines estimate one logical call per configured
+  text case. Adaptive estimates initial calls by category and preference;
+  verification and escalation may increase actual calls. This estimate makes no
+  provider request.
+
+## Dataset overlap and held-out evaluation discipline
+
+Five of the six `neuroroute-smoke` (`v1.0.0`) prompts (`smoke-arithmetic`,
+`smoke-factual`, `smoke-document`, `smoke-compound`, `smoke-vision`) appear
+verbatim in `neuroroute-evaluation` (`v1.0.0`, matching `arith-001`, `fact-001`,
+`doc-001`, `comp-001`, `vision-001`, and sharing the `vision-002` prompt with a
+different image `blue_circle.png`), while `json-001` shares the `smoke-json`
+target structure with revised phrasing. The remaining 13 full-suite cases
+(`arith-002..005`, `fact-002..004`, `doc-002..004`, `comp-002..003`, `json-002`)
+plus the `blue_circle.png` image in `vision-002` constitute the genuinely unseen
+held-out cohort and should be reported alongside full 20-case aggregates in any
+subsequent evaluation.
 
 ## Resource and recovery rules
 

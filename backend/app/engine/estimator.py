@@ -118,6 +118,17 @@ _VERIFICATION_KEYWORDS = frozenset(
     }
 )
 _AMBIGUOUS_PRONOUNS = frozenset({"it", "this", "that", "they", "them", "these", "those"})
+_MATH_BOILERPLATE_RE = re.compile(
+    r"\b(?:calculate|compute|evaluate|find|what|is|solve|please|exact|exactly|verify|value|result|of|the)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def remaining_non_math_words(query: str, extracted_expr: str) -> list[str]:
+    """Return meaningful non-math topic words left after stripping math expression and boilerplate."""
+    remainder = query.lower().replace(extracted_expr.lower(), " ", 1)
+    remainder = _MATH_BOILERPLATE_RE.sub(" ", remainder)
+    return re.findall(r"[A-Za-z0-9]+", remainder)
 
 
 def _normalize_math_candidate(candidate: str) -> str:
@@ -259,14 +270,7 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
     extracted_expr = _safe_extract_math_expression(text)
     expression_coverage = 1.0
     if extracted_expr:
-        remainder = text.lower().replace(extracted_expr.lower(), " ", 1)
-        remainder = re.sub(
-            r"\b(?:calculate|compute|evaluate|find|what|is|solve|and|also|please)\b",
-            " ",
-            remainder,
-            flags=re.IGNORECASE,
-        )
-        remainder_words = re.findall(r"[A-Za-z0-9]+", remainder)
+        remainder_words = remaining_non_math_words(text, extracted_expr)
         math_chars = len(extracted_expr)
         expression_coverage = round(
             math_chars / max(1, math_chars + len(" ".join(remainder_words))),

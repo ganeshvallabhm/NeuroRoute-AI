@@ -262,3 +262,85 @@ def test_cost_coverage_excludes_failed_and_unknown_free_tier_calls() -> None:
     assert metrics.priced_model_calls == 1
     assert metrics.unknown_cost_model_calls == 3
     assert metrics.cost_coverage == pytest.approx(1 / 4)
+
+
+def test_token_aggregation_distinguishes_known_zero_not_applicable_and_unknown() -> None:
+    # 1. Completed zero-call deterministic execution + measured LLM calls -> valid sum
+    with_zero = summarize_observations(
+        [
+            BenchmarkObservation(
+                case_id="calc-case",
+                completed=True,
+                correct=True,
+                latency_ms=2.0,
+                model_calls=0,
+                total_tokens=None,
+                cost_status="not_applicable",
+            ),
+            BenchmarkObservation(
+                case_id="llm-case",
+                completed=True,
+                correct=True,
+                latency_ms=100.0,
+                model_calls=1,
+                total_tokens=45,
+                cost_status="unknown",
+            ),
+        ]
+    )
+    assert with_zero.total_tokens == 45
+    assert with_zero.token_counts_reported_cases == 2
+    assert with_zero.zero_call_token_cases == 1
+    assert with_zero.unknown_token_cases == 0
+
+    # 2. Unsupported modality (not_applicable) does not break sum across supported calls
+    with_unsupported = summarize_observations(
+        [
+            BenchmarkObservation(
+                case_id="text-case",
+                completed=True,
+                correct=True,
+                latency_ms=90.0,
+                model_calls=1,
+                total_tokens=30,
+                cost_status="unknown",
+            ),
+            BenchmarkObservation(
+                case_id="unsupported-vision",
+                completed=False,
+                correct=False,
+                latency_ms=0.1,
+                model_calls=0,
+                total_tokens=None,
+                cost_status="not_applicable",
+            ),
+        ]
+    )
+    assert with_unsupported.total_tokens == 30
+    assert with_unsupported.token_counts_reported_cases == 1
+    assert with_unsupported.not_applicable_token_cases == 1
+    assert with_unsupported.unknown_token_cases == 0
+
+    # 3. Missing token usage on a provider-calling execution preserves total_tokens=None
+    with_missing_usage = summarize_observations(
+        [
+            BenchmarkObservation(
+                case_id="zero-calc",
+                completed=True,
+                correct=True,
+                model_calls=0,
+                cost_status="not_applicable",
+            ),
+            BenchmarkObservation(
+                case_id="provider-missing",
+                completed=True,
+                correct=True,
+                model_calls=1,
+                total_tokens=None,
+                cost_status="unknown",
+            ),
+        ]
+    )
+    assert with_missing_usage.total_tokens is None
+    assert with_missing_usage.zero_call_token_cases == 1
+    assert with_missing_usage.unknown_token_cases == 1

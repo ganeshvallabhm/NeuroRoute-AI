@@ -149,31 +149,36 @@ def run_task_verifications(
                 )
             )
 
-    # 3. Structured JSON output check
+    # 3. Structured JSON output check (strict raw JSON parsing; no markdown wrapper loophole)
     if (
         analysis.structured_output_requested
         and getattr(analysis, "structured_output_format", "text") == "json"
         and final_answer is not None
     ):
-        candidate = _extract_json_candidate(final_answer)
+        raw_candidate = final_answer.strip()
         try:
-            json.loads(candidate)
+            json.loads(raw_candidate)
             checks.append(
                 VerificationCheckResult(
                     check_name="structured_json_syntax",
                     check_type="structured_json",
                     passed=True,
-                    details="Final answer is valid JSON.",
+                    details="Final answer is valid raw JSON.",
                     is_independent=True,
                 )
             )
         except ValueError as exc:
+            fenced_note = (
+                " Expected raw JSON without markdown code fences."
+                if raw_candidate.startswith("```")
+                else ""
+            )
             checks.append(
                 VerificationCheckResult(
                     check_name="structured_json_syntax",
                     check_type="structured_json",
                     passed=False,
-                    details=f"Expected structured JSON output, but parsing failed: {exc}",
+                    details=f"Expected structured JSON output, but parsing failed: {exc}.{fenced_note}",
                     is_independent=True,
                 )
             )

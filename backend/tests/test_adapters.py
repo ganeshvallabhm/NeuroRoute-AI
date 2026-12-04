@@ -229,3 +229,61 @@ def test_models_status_and_connectivity_endpoints_never_leak_secrets() -> None:
     assert probe_data["connected_count"] == 1
     assert probe_data["results"][0]["status"] == "connected"
     assert probe_data["results"][0]["response_preview"] == "OK"
+
+
+async def test_gemini_thinking_config_only_sent_for_supported_gemini3_reasoning_models() -> None:
+    payloads: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "OK"}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 1, "totalTokenCount": 6},
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    req = ModelRequest(
+        messages=[ModelMessage(role="user", content="Ping")],
+        max_tokens=64,
+        reasoning_effort="minimal",
+    )
+
+    flash3 = GeminiAdapter(
+        slot="advanced",
+        model_id="gemini-3-flash-preview",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        api_key="test-key",
+        transport=transport,
+    )
+    pro3 = GeminiAdapter(
+        slot="advanced",
+        model_id="gemini-3-pro-preview",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        api_key="test-key",
+        transport=transport,
+    )
+    lite35 = GeminiAdapter(
+        slot="lightweight",
+        model_id="gemini-3.5-flash-lite",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        api_key="test-key",
+        transport=transport,
+    )
+    flash25 = GeminiAdapter(
+        slot="lightweight",
+        model_id="gemini-2.5-flash",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        api_key="test-key",
+        transport=transport,
+    )
+
+    for adapter in (flash3, pro3, lite35, flash25):
+        await adapter.generate(req)
+
+    assert payloads[0]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "minimal"}
+    assert payloads[1]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert "thinkingConfig" not in payloads[2]["generationConfig"]
+    assert "thinkingConfig" not in payloads[3]["generationConfig"]

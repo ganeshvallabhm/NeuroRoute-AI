@@ -177,6 +177,9 @@ class BenchmarkMetrics(BaseModel):
     model_calls_reported_cases: int
     total_tokens: int | None
     token_counts_reported_cases: int
+    zero_call_token_cases: int = 0
+    not_applicable_token_cases: int = 0
+    unknown_token_cases: int = 0
     cost_coverage: float | None
     priced_model_calls: int
     unknown_cost_model_calls: int | None
@@ -307,10 +310,31 @@ def summarize_observations(
         if reported_model_cases == count
         else None
     )
-    reported_token_cases = sum(observation.total_tokens is not None for observation in observations)
+    reported_token_cases = 0
+    zero_call_token_cases = 0
+    not_applicable_token_cases = 0
+    unknown_token_cases = 0
+    known_tokens_sum = 0
+    for observation in observations:
+        if observation.completed and observation.model_calls == 0:
+            zero_call_token_cases += 1
+            reported_token_cases += 1
+            known_tokens_sum += int(observation.total_tokens or 0)
+        elif observation.total_tokens is not None:
+            reported_token_cases += 1
+            known_tokens_sum += observation.total_tokens
+        elif (
+            not observation.completed
+            and observation.model_calls == 0
+            and observation.cost_status == "not_applicable"
+        ):
+            not_applicable_token_cases += 1
+        else:
+            unknown_token_cases += 1
+
     total_tokens = (
-        sum(observation.total_tokens or 0 for observation in observations)
-        if reported_token_cases == count
+        known_tokens_sum
+        if unknown_token_cases == 0 and reported_token_cases > 0
         else None
     )
 
@@ -352,6 +376,9 @@ def summarize_observations(
         model_calls_reported_cases=reported_model_cases,
         total_tokens=total_tokens,
         token_counts_reported_cases=reported_token_cases,
+        zero_call_token_cases=zero_call_token_cases,
+        not_applicable_token_cases=not_applicable_token_cases,
+        unknown_token_cases=unknown_token_cases,
         cost_coverage=cost_coverage,
         priced_model_calls=priced_calls,
         unknown_cost_model_calls=None if unknown_call_count else unknown_cost_calls,

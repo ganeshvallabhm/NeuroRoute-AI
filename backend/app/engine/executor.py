@@ -54,18 +54,21 @@ def _compose_model_prompt(
 
     if node.component_id in {"model.lightweight", "model.advanced"} and node.dependencies:
         sections = [f"User Question: {base_query}"]
+        seen_chunks: set[str] = set()
+        passages_lines: list[str] = []
+        any_retrieval_dep = False
         for dep_id in node.dependencies:
             dep_out = outputs.get(dep_id, {})
             if "hits" in dep_out:
-                hits = dep_out.get("hits") or []
-                if hits:
-                    passages = "\n".join(
+                any_retrieval_dep = True
+                for h in dep_out.get("hits") or []:
+                    chunk_key = str(h.get("chunk_id") or h.get("excerpt", "")[:120])
+                    if chunk_key in seen_chunks:
+                        continue
+                    seen_chunks.add(chunk_key)
+                    passages_lines.append(
                         f"- [doc={h['document_id']} chunk={h['chunk_id']} page={h.get('page_number')}]: {h['excerpt']}"
-                        for h in hits
                     )
-                    sections.append(f"Retrieved Passages:\n{passages}")
-                else:
-                    sections.append("Retrieved Passages: None found.")
             if "formatted_result" in dep_out:
                 sections.append(
                     f"Deterministic Calculator Result ({dep_out.get('expression')}): "
@@ -73,6 +76,10 @@ def _compose_model_prompt(
                 )
             if "response" in dep_out and dep_id.startswith("vision"):
                 sections.append(f"Vision Analysis:\n{dep_out.get('response')}")
+        if passages_lines:
+            sections.insert(1, "Retrieved Passages:\n" + "\n".join(passages_lines))
+        elif any_retrieval_dep:
+            sections.insert(1, "Retrieved Passages: None found.")
         sections.append(
             "Answer concisely using only verified tool/retrieved facts where provided. "
             "If evidence is insufficient, state what is missing."
@@ -81,13 +88,28 @@ def _compose_model_prompt(
 
     if node.component_id == "model.verifier" and "evidence" not in params:
         ev_parts: list[str] = []
-        for dep_out in outputs.values():
-            if "hits" in dep_out and dep_out["hits"]:
-                ev_parts.append(
-                    "; ".join(h["excerpt"][:200] for h in dep_out["hits"][:3])
-                )
-            if "formatted_result" in dep_out:
+        ret_entries = [
+            dep_out for dep_id, dep_out in outputs.items()
+            if dep_id.startswith("retrieve") and dep_out.get("hits")
+        ]
+        if ret_entries:
+            seen_ev: set[str] = set()
+            ev_excerpts: list[str] = []
+            for h in ret_entries[-1]["hits"]:
+                chunk_key = str(h.get("chunk_id") or h.get("excerpt", "")[:120])
+                if chunk_key in seen_ev:
+                    continue
+                seen_ev.add(chunk_key)
+                ev_excerpts.append(h["excerpt"][:200])
+                if len(ev_excerpts) >= 3:
+                    break
+            if ev_excerpts:
+                ev_parts.append("; ".join(ev_excerpts))
+        for dep_id, dep_out in outputs.items():
+            if dep_id.startswith("calc") and "formatted_result" in dep_out:
                 ev_parts.append(f"Calculator={dep_out['formatted_result']}")
+            if dep_id.startswith("vision") and "response" in dep_out:
+                ev_parts.append(f"Vision={str(dep_out['response'])[:300]}")
         if ev_parts:
             params["evidence"] = "\n".join(ev_parts)[:3500]
 
@@ -130,6 +152,7 @@ class AsyncDAGExecutor:
                     continue
                 missing_retrieval = any(
                     dep_id.startswith("retrieve")
+                    and node_map[dep_id].status == "completed"
                     and not (
                         exec_state.outputs.get(dep_id, {}).get("hits")
                         or exec_state.outputs.get(dep_id, {}).get("relevant_chunks")

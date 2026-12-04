@@ -12,11 +12,21 @@ from app.db.database import session_scope
 from app.db.models import VerificationEscalationEvent, WorkflowRunDetail
 from app.engine.budget import BudgetController, BudgetExceededError
 from app.engine.confidence import estimate_confidence
-from app.engine.dag import WorkflowPlanner
+from app.engine.dag import (
+    WorkflowPlanner,
+    allocate_output_budget,
+    build_task_system_prompt,
+    select_reasoning_effort,
+)
 from app.engine.estimator import ComplexityAnalysisInput, analyze_request_complexity
 from app.engine.executor import AsyncDAGExecutor, DAGExecutionState
 from app.engine.optimizer import RoutingOptimizer
-from app.engine.stopping import determine_assurance_state, should_correct
+from app.engine.stopping import (
+    can_reuse_existing_synthesis,
+    determine_assurance_state,
+    requires_model_verifier,
+    should_correct,
+)
 from app.engine.verification import run_task_verifications
 from app.schemas.infer import (
     EscalationEventDTO,
@@ -182,6 +192,7 @@ class AdaptiveInferenceOrchestrator:
                 verifications=verifications,
                 missing_evidence=missing_evidence,
                 final_answer=final_answer,
+                preference=request.optimization_preference,
             )
             if not needs_correction:
                 break
@@ -191,8 +202,24 @@ class AdaptiveInferenceOrchestrator:
             synth_nodes = [n for n in graph.nodes if n.node_id.startswith("synth")]
             last_synth = synth_nodes[-1] if synth_nodes else None
             ret_nodes = [n for n in graph.nodes if n.node_id.startswith("retrieve")]
+            reuse_synth = can_reuse_existing_synthesis(
+                last_synth=last_synth,
+                stopping_reason_code=stopping_reason_code,
+                verifications=verifications,
+                missing_evidence=missing_evidence,
+                final_answer=final_answer,
+            )
 
-            if (missing_evidence and ret_nodes) or last_synth is not None:
+            if reuse_synth:
+                ver_provider, ver_configured, ver_outage = _endpoint_status("model.verifier")
+                if not ver_configured or ver_outage is not None:
+                    reason_text = ver_outage or "unconfigured"
+                    state.warnings.append(
+                        f"Skipped verifier retry on existing synthesis because provider '{ver_provider}' is '{reason_text}'."
+                    )
+                    stopping_reason_code = _outage_reason_code(ver_outage)
+                    break
+            elif (missing_evidence and ret_nodes) or last_synth is not None:
                 adv_provider, adv_configured, adv_outage = _endpoint_status("model.advanced")
                 if adv_outage is not None:
                     state.warnings.append(
@@ -236,9 +263,55 @@ class AdaptiveInferenceOrchestrator:
             added_edges: list[WorkflowEdge] = []
             action_desc = ""
             verifier_skipped_due_to_outage = False
+            supersede_synth = not reuse_synth
+            esc_system_prompt = build_task_system_prompt(analysis)
+            synth_max_tokens = allocate_output_budget(
+                analysis=analysis,
+                preference=request.optimization_preference,
+                role="synth",
+                max_token_budget=min(1024, budget.remaining_tokens() or request.max_token_budget),
+            )
+            synth_reasoning = select_reasoning_effort(
+                analysis=analysis,
+                preference=request.optimization_preference,
+                role="synth",
+            )
+            ver_max_tokens = allocate_output_budget(
+                analysis=analysis,
+                preference=request.optimization_preference,
+                role="verifier",
+                max_token_budget=budget.remaining_tokens() or request.max_token_budget,
+            )
+            ver_reasoning = select_reasoning_effort(
+                analysis=analysis,
+                preference=request.optimization_preference,
+                role="verifier",
+            )
 
             # Determine justified corrective action
-            if missing_evidence and ret_nodes and attempt == 1:
+            if reuse_synth and last_synth is not None:
+                esc_ver_id = f"verify_esc_{attempt}"
+                added_nodes.append(
+                    WorkflowNodeSpec(
+                        node_id=esc_ver_id,
+                        component_id="model.verifier",
+                        input_params={
+                            "query": request.query,
+                            "candidate_answer": f"${last_synth.node_id}.content",
+                            "max_tokens": ver_max_tokens,
+                            "reasoning_effort": ver_reasoning,
+                        },
+                        dependencies=[last_synth.node_id],
+                        output_bindings={"verdict_text": "verifier_verdict"},
+                        required_capabilities=["verification"],
+                        timeout_seconds=20.0,
+                    )
+                )
+                added_edges.append(
+                    WorkflowEdge(source=last_synth.node_id, target=esc_ver_id, binding="content")
+                )
+                action_desc = f"Reused completed {last_synth.node_id}; retried model.verifier only."
+            elif missing_evidence and ret_nodes and attempt == 1:
                 esc_ret_id = f"retrieve_esc_{attempt}"
                 esc_synth_id = f"synth_esc_{attempt}"
                 added_nodes.append(
@@ -248,7 +321,7 @@ class AdaptiveInferenceOrchestrator:
                         input_params={
                             "query": request.query,
                             "document_ids": request.document_ids,
-                            "top_k": 8,
+                            "top_k": 8 if request.optimization_preference == "reliability" else 6,
                             "min_score": 0.01,
                         },
                         dependencies=[],
@@ -257,11 +330,19 @@ class AdaptiveInferenceOrchestrator:
                         timeout_seconds=5.0,
                     )
                 )
+                esc_synth_params: dict[str, Any] = {
+                    "prompt": request.query,
+                    "max_tokens": synth_max_tokens,
+                    "temperature": 0.1,
+                    "reasoning_effort": synth_reasoning,
+                }
+                if esc_system_prompt is not None:
+                    esc_synth_params["system_prompt"] = esc_system_prompt
                 added_nodes.append(
                     WorkflowNodeSpec(
                         node_id=esc_synth_id,
                         component_id="model.advanced",
-                        input_params={"prompt": request.query, "max_tokens": 512, "temperature": 0.1},
+                        input_params=esc_synth_params,
                         dependencies=[
                             esc_ret_id,
                             *[
@@ -282,15 +363,19 @@ class AdaptiveInferenceOrchestrator:
                 action_desc = "Relaxed retrieval threshold (min_score=0.01) + advanced synthesis."
             elif last_synth is not None:
                 esc_synth_id = f"synth_esc_{attempt}"
+                esc_synth_params = {
+                    "prompt": request.query,
+                    "max_tokens": synth_max_tokens,
+                    "temperature": 0.0,
+                    "reasoning_effort": synth_reasoning,
+                }
+                if esc_system_prompt is not None:
+                    esc_synth_params["system_prompt"] = esc_system_prompt
                 added_nodes.append(
                     WorkflowNodeSpec(
                         node_id=esc_synth_id,
                         component_id="model.advanced",
-                        input_params={
-                            "prompt": request.query,
-                            "max_tokens": min(1024, request.max_token_budget),
-                            "temperature": 0.0,
-                        },
+                        input_params=esc_synth_params,
                         dependencies=list(last_synth.dependencies),
                         output_bindings={"content": "candidate_answer"},
                         required_capabilities=["reasoning_llm"],
@@ -299,32 +384,44 @@ class AdaptiveInferenceOrchestrator:
                 )
                 for dep in last_synth.dependencies:
                     added_edges.append(WorkflowEdge(source=dep, target=esc_synth_id))
-                ver_provider, ver_configured, ver_outage = _endpoint_status("model.verifier")
-                if ver_configured and ver_outage is None:
-                    esc_ver_id = f"verify_esc_{attempt}"
-                    added_nodes.append(
-                        WorkflowNodeSpec(
-                            node_id=esc_ver_id,
-                            component_id="model.verifier",
-                            input_params={
-                                "query": request.query,
-                                "candidate_answer": f"${esc_synth_id}.content",
-                            },
-                            dependencies=[esc_synth_id],
-                            output_bindings={"verdict_text": "verifier_verdict"},
-                            required_capabilities=["verification"],
-                            timeout_seconds=20.0,
+                needs_verifier_node = (
+                    requires_model_verifier(
+                        analysis=analysis,
+                        preference=request.optimization_preference,
+                    )
+                    and budget.remaining_model_calls() >= 2
+                )
+                if needs_verifier_node:
+                    ver_provider, ver_configured, ver_outage = _endpoint_status("model.verifier")
+                    if ver_configured and ver_outage is None:
+                        esc_ver_id = f"verify_esc_{attempt}"
+                        added_nodes.append(
+                            WorkflowNodeSpec(
+                                node_id=esc_ver_id,
+                                component_id="model.verifier",
+                                input_params={
+                                    "query": request.query,
+                                    "candidate_answer": f"${esc_synth_id}.content",
+                                    "max_tokens": ver_max_tokens,
+                                    "reasoning_effort": ver_reasoning,
+                                },
+                                dependencies=[esc_synth_id],
+                                output_bindings={"verdict_text": "verifier_verdict"},
+                                required_capabilities=["verification"],
+                                timeout_seconds=20.0,
+                            )
                         )
-                    )
-                    added_edges.append(WorkflowEdge(source=esc_synth_id, target=esc_ver_id, binding="content"))
-                    action_desc = "Escalated to model.advanced + separate model.verifier pass."
+                        added_edges.append(WorkflowEdge(source=esc_synth_id, target=esc_ver_id, binding="content"))
+                        action_desc = "Escalated to model.advanced + separate model.verifier pass."
+                    else:
+                        verifier_skipped_due_to_outage = True
+                        reason_text = ver_outage or "unconfigured"
+                        state.warnings.append(
+                            f"Escalated to independent model.advanced; skipped model.verifier because provider '{ver_provider}' is '{reason_text}'."
+                        )
+                        action_desc = f"Escalated to independent model.advanced (verifier skipped: {reason_text})."
                 else:
-                    verifier_skipped_due_to_outage = True
-                    reason_text = ver_outage or "unconfigured"
-                    state.warnings.append(
-                        f"Escalated to independent model.advanced; skipped model.verifier because provider '{ver_provider}' is '{reason_text}'."
-                    )
-                    action_desc = f"Escalated to independent model.advanced (verifier skipped: {reason_text})."
+                    action_desc = "Escalated to model.advanced (task verified without redundant LLM verifier)."
             else:
                 break
 
@@ -333,7 +430,9 @@ class AdaptiveInferenceOrchestrator:
                 break
 
             for node in graph.nodes:
-                if node.node_id.startswith(("synth", "verify")):
+                if node.node_id.startswith("verify") or (
+                    supersede_synth and node.node_id.startswith("synth")
+                ):
                     node.status = "superseded"
             graph.revision += 1
             graph.nodes.extend(added_nodes)

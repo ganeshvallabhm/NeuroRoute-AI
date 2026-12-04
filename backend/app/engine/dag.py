@@ -2,18 +2,83 @@
 
 from collections import deque
 import re
+from typing import Literal
 from uuid import uuid4
 
 from app.components.registry import ComponentRegistry
 from app.core.config import Settings
-from app.engine.estimator import ComplexityAnalysisOutput
+from app.engine.estimator import ComplexityAnalysisOutput, remaining_non_math_words
 from app.engine.optimizer import RoutingOptimizer
+from app.engine.stopping import requires_model_verifier
 from app.schemas.infer import (
     InferRequest,
+    OptimizationPreference,
     WorkflowEdge,
     WorkflowGraph,
     WorkflowNodeSpec,
 )
+
+
+def allocate_output_budget(
+    *,
+    analysis: ComplexityAnalysisOutput,
+    preference: OptimizationPreference,
+    role: Literal["synth", "verifier", "vision"],
+    max_token_budget: int,
+) -> int:
+    """Allocate a task-appropriate output budget clamped by the remaining token limit."""
+    if role == "verifier":
+        table = {"speed": 64, "cost_efficiency": 64, "balanced": 96, "reliability": 128}
+        return min(table[preference], max_token_budget)
+    if role == "vision":
+        table = {"speed": 128, "cost_efficiency": 160, "balanced": 256, "reliability": 384}
+        return min(table[preference], max_token_budget)
+
+    band = analysis.complexity_band
+    if band == "trivial_lookup":
+        table = {"speed": 96, "cost_efficiency": 128, "balanced": 160, "reliability": 256}
+    elif band == "focused_single_tool" and analysis.structured_output_requested:
+        table = {"speed": 192, "cost_efficiency": 192, "balanced": 256, "reliability": 384}
+    elif band == "focused_single_tool":
+        table = {"speed": 192, "cost_efficiency": 224, "balanced": 256, "reliability": 512}
+    else:
+        table = {"speed": 320, "cost_efficiency": 384, "balanced": 512, "reliability": 768}
+    return min(table[preference], max_token_budget)
+
+
+def select_reasoning_effort(
+    *,
+    analysis: ComplexityAnalysisOutput,
+    preference: OptimizationPreference,
+    role: Literal["synth", "verifier", "vision"],
+) -> Literal["minimal", "low", "medium", "high"]:
+    """Choose reasoning effort supported by Gemini-3-class adapters by task complexity."""
+    if role == "verifier":
+        return "minimal" if preference != "reliability" else "low"
+    if role == "vision":
+        return "minimal" if preference in {"speed", "cost_efficiency"} else "low"
+    if preference == "speed":
+        return "minimal"
+    if preference == "cost_efficiency":
+        return "low" if "multi_step_reasoning" in analysis.detected_task_types else "minimal"
+    if preference == "reliability":
+        return "low" if analysis.complexity_band == "trivial_lookup" else "medium"
+    if (
+        "multi_step_reasoning" in analysis.detected_task_types
+        or analysis.complexity_band in {"compound_multitool", "standard_reasoning", "deep_multimodal_synthesis"}
+    ):
+        return "medium"
+    return "low"
+
+
+def build_task_system_prompt(analysis: ComplexityAnalysisOutput) -> str | None:
+    """Return concise format discipline instructions when structured output is requested."""
+    if analysis.structured_output_requested and analysis.structured_output_format == "json":
+        return (
+            "Return only raw valid JSON matching the requested schema. "
+            "Do not wrap the response in markdown code fences or include extra prose."
+        )
+    return None
 
 
 class DAGValidationError(ValueError):
@@ -163,7 +228,7 @@ class WorkflowPlanner:
             needs_math
             and analysis.extracted_math_expression is not None
             and analysis.expression_coverage >= 0.75
-            and len(re.findall(r"[A-Za-z0-9]+", re.sub(re.escape(analysis.extracted_math_expression), " ", analysis.query, flags=re.IGNORECASE))) <= 3
+            and len(remaining_non_math_words(analysis.query, analysis.extracted_math_expression)) <= 2
             and not needs_doc
             and not has_image
             and not needs_reasoning
@@ -202,6 +267,9 @@ class WorkflowPlanner:
         synthesis_deps: list[str] = []
 
         if needs_doc:
+            top_k = {"speed": 2, "cost_efficiency": 3, "balanced": 4, "reliability": 5}[
+                request.optimization_preference
+            ]
             nodes.append(
                 WorkflowNodeSpec(
                     node_id="retrieve_1",
@@ -209,7 +277,7 @@ class WorkflowPlanner:
                     input_params={
                         "query": request.query,
                         "document_ids": request.document_ids,
-                        "top_k": 5 if request.optimization_preference != "speed" else 3,
+                        "top_k": top_k,
                         "min_score": 0.05,
                     },
                     dependencies=[],
@@ -245,7 +313,17 @@ class WorkflowPlanner:
                         "prompt": request.query,
                         "image_base64": request.image_base64,
                         "content_type": request.image_content_type,
-                        "max_tokens": min(512, request.max_token_budget),
+                        "max_tokens": allocate_output_budget(
+                            analysis=analysis,
+                            preference=request.optimization_preference,
+                            role="vision",
+                            max_token_budget=request.max_token_budget,
+                        ),
+                        "reasoning_effort": select_reasoning_effort(
+                            analysis=analysis,
+                            preference=request.optimization_preference,
+                            role="vision",
+                        ),
                     },
                     dependencies=[],
                     output_bindings={"response": "vision_answer"},
@@ -272,15 +350,17 @@ class WorkflowPlanner:
             and (not has_image or needs_doc or needs_math or needs_reasoning)
         ):
             default_model = "model.lightweight"
-            if (
+            if request.optimization_preference == "speed":
+                default_model = "model.lightweight"
+            elif request.optimization_preference == "cost_efficiency":
+                default_model = "model.advanced" if needs_reasoning else "model.lightweight"
+            elif (
                 request.optimization_preference == "reliability"
                 or needs_reasoning
                 or (needs_doc and needs_math)
                 or analysis.complexity_score >= 0.45
             ):
                 default_model = "model.advanced"
-            if request.optimization_preference in {"speed", "cost_efficiency"} and not needs_reasoning:
-                default_model = "model.lightweight"
 
             if request.optimization_preference == "reliability":
                 chosen_model = "model.advanced"
@@ -298,18 +378,29 @@ class WorkflowPlanner:
             rationale_parts.append(opt_reason)
 
             synth_id = "synth_1"
+            synth_params: dict[str, object] = {
+                "prompt": request.query,
+                "max_tokens": allocate_output_budget(
+                    analysis=analysis,
+                    preference=request.optimization_preference,
+                    role="synth",
+                    max_token_budget=request.max_token_budget,
+                ),
+                "temperature": 0.0 if analysis.structured_output_format == "json" else (0.1 if (needs_doc or needs_math) else 0.2),
+                "reasoning_effort": select_reasoning_effort(
+                    analysis=analysis,
+                    preference=request.optimization_preference,
+                    role="synth",
+                ),
+            }
+            system_prompt = build_task_system_prompt(analysis)
+            if system_prompt is not None:
+                synth_params["system_prompt"] = system_prompt
             nodes.append(
                 WorkflowNodeSpec(
                     node_id=synth_id,
                     component_id=chosen_model,
-                    input_params={
-                        "prompt": request.query,
-                        "max_tokens": min(
-                            1024 if chosen_model == "model.advanced" else 512,
-                            request.max_token_budget,
-                        ),
-                        "temperature": 0.1 if (needs_doc or needs_math) else 0.2,
-                    },
+                    input_params=synth_params,
                     dependencies=list(synthesis_deps),
                     output_bindings={"content": "candidate_answer"},
                     required_capabilities=["text_generation"],
@@ -319,14 +410,12 @@ class WorkflowPlanner:
             for dep in synthesis_deps:
                 edges.append(WorkflowEdge(source=dep, target=synth_id))
 
-            # 4. Conditional separate verifier node (reliability or high-risk compound reasoning)
+            # 4. Task-aware verifier node aligned with stopping policy
             should_verify = (
-                request.optimization_preference == "reliability"
-                or (
-                    analysis.verification_required
-                    and request.optimization_preference != "speed"
-                    and request.max_model_calls >= 2
-                    and (needs_reasoning or (needs_doc and needs_math))
+                request.max_model_calls >= 2
+                and requires_model_verifier(
+                    analysis=analysis,
+                    preference=request.optimization_preference,
                 )
             )
             if should_verify:
@@ -337,6 +426,17 @@ class WorkflowPlanner:
                         input_params={
                             "query": request.query,
                             "candidate_answer": "$synth_1.content",
+                            "max_tokens": allocate_output_budget(
+                                analysis=analysis,
+                                preference=request.optimization_preference,
+                                role="verifier",
+                                max_token_budget=request.max_token_budget,
+                            ),
+                            "reasoning_effort": select_reasoning_effort(
+                                analysis=analysis,
+                                preference=request.optimization_preference,
+                                role="verifier",
+                            ),
                         },
                         dependencies=[synth_id],
                         output_bindings={"verdict_text": "verifier_verdict"},

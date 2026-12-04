@@ -54,12 +54,24 @@ class GeminiAdapter(BaseModelAdapter):
                     item["parts"].append(image_part)
                     break
 
+        generation_config: dict[str, Any] = {
+            "temperature": request.temperature,
+            "maxOutputTokens": request.max_tokens,
+        }
+        normalized_model = self.model_id.strip().lower()
+        if (
+            request.reasoning_effort is not None
+            and normalized_model.startswith("gemini-3")
+            and "lite" not in normalized_model
+        ):
+            thinking_level = request.reasoning_effort
+            if "pro" in normalized_model and thinking_level == "minimal":
+                thinking_level = "low"
+            generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
+
         payload: dict[str, Any] = {
             "contents": contents,
-            "generationConfig": {
-                "temperature": request.temperature,
-                "maxOutputTokens": request.max_tokens,
-            },
+            "generationConfig": generation_config,
         }
         if system_texts:
             payload["systemInstruction"] = {

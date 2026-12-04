@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-04 (Phase 5C provider resilience, benchmark integrity fixes & live smoke re-evaluation)
-**Current Phase**: Phase 5C — Controlled Live Smoke Benchmark Completed (**`18/18` pairs persisted in `32b82d7fabd04adbbc803002f2e019f2`; `100%` adaptive accuracy on Matched-5 & Overall-6; full 20-case benchmark & live Chrome visual QA pending**)
+**Last Updated**: 2026-12-04 (Phase 6A inference efficiency optimization & release preparation)
+**Current Phase**: Phase 6A — Inference Optimization & Release Prepared (**`86` backend tests, `12` frontend tests, `tsc -b` & Vite build passing; Phase 5C baseline `32b82d7fabd04adbbc803002f2e019f2` and outage session `ecffcc370ae1447fbec3fceb7509cb4f` preserved; post-optimization live evaluation not yet run**)
 
 ---
 
@@ -272,3 +272,45 @@ Checkpoint 2 was ready for frontend integration. This historical status is super
 - **Frontend Production Build** (`npm --prefix frontend run build`): `tsc -b && vite build` transformed `2237` modules and built cleanly in `7.05s`.
 - **Artifact & Isolation Audit**: CSV export passed parity against JSON (`18/18` rows populated with `session_id`, `dataset_id`, `dataset_version`, `suite`, `passed`), secret scan found `0` credential leaks, and `neuroroute.db` `inference_feedback` and `routing_feedback_stats` remain at `0` rows.
 - **Browser Visual QA Status**: Still pending live browser/DevTools check (`DevToolsActivePort` not active during CLI automation); HTTP `200` and Vitest `jsdom` checks verified cleanly. Full `20`-case `neuroroute-full` benchmark awaits explicit authorization.
+
+---
+
+## Phase 6A — Inference Efficiency Optimization & Release Preparation (2026-12-04)
+
+### 1. Root-Cause Findings from Phase 5C Persisted Traces (`32b82d7fabd04adbbc803002f2e019f2`)
+
+Inspection of `neuroroute_benchmarks.db` (`inference_runs`, `component_executions`, `workflow_run_details`, `verification_escalation_events`) established why adaptive latency and call counts exceeded fixed pipelines on three cases:
+1. **`smoke-document` (`52,550.11 ms` orchestrator, `4` calls / `5` HTTP attempts / `2` escalations)**:
+   - `AsyncDAGExecutor.execute_graph` evaluated `missing_retrieval` BEFORE checking `node_map[dep_id].status == "completed"`, preemptively skipping `synth_1` (`model.lightweight`, `0` calls) while `retrieve_1` was still `pending`.
+   - `should_correct` required `heuristic_model` verification whenever `analysis.verification_required` was true, triggering escalation to `model.advanced` + `model.verifier`.
+   - When `verify_esc_1` (`gemini-3-flash-preview`) hit a transient HTTP `503` (`12,148.14 ms`), `Attempt 2` regenerated `synth_esc_2` (`19,854.34 ms`, `368` tokens) instead of reusing the already-valid grounded `synth_esc_1` (`9,108.68 ms`).
+   - `gemini-3-flash-preview` consumed `521` thinking tokens across those 3 completed advanced/verifier calls.
+2. **`smoke-compound` (`19,257.00 ms` orchestrator, `2` calls / `1` escalation)**:
+   - Same premature `AsyncDAGExecutor` skip bug skipped `synth_1` (`model.lightweight`) before `retrieve_1` ran, forcing escalation to `model.advanced` (`11,061.18 ms`, `339` thinking tokens) + `model.verifier` (`8,189.21 ms`, `246` thinking tokens).
+3. **`smoke-json` (`20,971.78 ms` orchestrator, `3` calls / `1` escalation)**:
+   - `synth_1` (`gemini-3.5-flash-lite`) completed in `1,176.64 ms` (`29` tokens) and passed `structured_json_syntax`, yet `should_correct` forced `required_verifier_not_run` (`heuristic_model`) and escalated to `model.advanced` (`9,903.30 ms`) + `model.verifier` (`9,887.88 ms`).
+4. **Aggregate Token `null` Defect**: `summarize_observations` required every observation to have non-null `total_tokens`, turning adaptive's suite total `total_tokens` into `null` whenever `smoke-arithmetic` ran with `0` provider calls.
+
+### 2. General-Purpose Optimizations Implemented *(Mock-Verified; Not Yet Live-Benchmarked)*
+
+- **Executor Retrieval Timing & Chunk Deduplication (`app/engine/executor.py`)**: Checked `node_map[dep_id].status == "completed"` before evaluating `missing_retrieval`; deduplicated retrieved chunks by `chunk_id` across both synthesis prompts and `model.verifier` evidence (preventing duplicate passages on relaxed-retrieval retries).
+- **Task-Aware Stopping & Verifier Alignment (`app/engine/stopping.py`, `estimator.py`, `dag.py`, `orchestrator.py`)**: Shared `requires_model_verifier(...)` between planner and stopping policy. Deterministic arithmetic (`deterministic_arithmetic` even with words like `"exact"`/`"value"`), deterministic `structured_json_syntax` (now checking strict raw JSON without masking markdown fences, paired with concise JSON `system_prompt`), and single-hop retrieval lookups passing `citation_lexical_grounding` stop without calling `model.verifier`; `"reliability"` mode and high-risk compound reasoning/verification cases retain independent verification.
+- **Synthesis Reuse & Non-Redundant Recovery (`app/engine/orchestrator.py`)**: Added `can_reuse_existing_synthesis(...)` so transient verifier failures retry ONLY `model.verifier` against the completed synthesis output instead of regenerating synthesis; non-verifier error escalations skip adding a redundant verifier when deterministic checks already validate the recovered output.
+- **Task-Sized Output & Adapter-Scoped Thinking Config (`app/adapters/base.py`, `gemini.py`, `dag.py`, `model_components.py`, `tools/vision.py`)**: Added `allocate_output_budget(...)` and `select_reasoning_effort(...)` differentiating `"speed"`, `"cost_efficiency"`, `"balanced"`, and `"reliability"` modes (`top_k` `2/3/4/5`, concise verifier `max_tokens=64–128`). `GeminiAdapter` attaches `thinkingConfig.thinkingLevel` ONLY for `gemini-3*` non-lite models (omitted on `gemini-2.5` and `gemini-3.5-flash-lite` to avoid unsupported parameters).
+- **Token Accounting & Benchmark Lab Clarity (`app/benchmark/evaluator.py`, `service.py`, `frontend/src/App.tsx`)**: Distinguished `zero_call_token_cases` (`0` tokens on completed `0`-call deterministic executions), `not_applicable_token_cases` (`unsupported` modality), and `unknown_token_cases` (missing telemetry on provider-using calls preserves `None`). Benchmark Lab now displays overall suite accuracy/completion alongside matched comparisons, honest zero-call vs unsupported labels, small-sample caveats, and dynamic observed latency/token trade-offs.
+
+### 3. Dataset Overlap & Held-Out Audit (`neuroroute-smoke` vs `neuroroute-evaluation` v1.0.0)
+
+- **Exact Overlap (`5` smoke cases matching `6` full cases)**: `arith-001` (`smoke-arithmetic`), `fact-001` (`smoke-factual`), `doc-001` (`smoke-document`), `comp-001` (`smoke-compound`), and `vision-001`/`vision-002` query (`smoke-vision`; `vision-001` shares `red_triangle.png`, whereas `vision-002` uses unseen `blue_circle.png`). `json-001` also shares `smoke-json`'s payload with slightly varied phrasing.
+- **Unseen Held-Out Cohort**: `13` completely unseen cases (`arith-002..005`, `fact-002..004`, `doc-002..004`, `comp-002..003`, `json-002`) plus `vision-002`'s unseen image (`blue_circle.png`). Future evaluations should report both the full `20`-case suite and the held-out unseen subset.
+
+### 4. Phase 6A Regression, Build & Dry-Run Verification (Observed, Provider-Free / Mocked)
+
+- **Backend Pytest** (`.\backend\.venv\Scripts\python.exe -m pytest -v`): `86 passed, 1 warning in 14.20s` (added 5 unit/integration tests across `test_adapters.py`, `test_benchmark_evaluator.py`, `test_phase2_infer_escalation_optimizer.py`, `test_benchmark_api.py`).
+- **Frontend TypeScript Check** (`npm --prefix frontend run typecheck`): `tsc -b` passed (`0` errors).
+- **Frontend Vitest** (`npm --prefix frontend test`): `1 test file passed (1)`, `12 passed (12)` in `8.55s`.
+- **Frontend Production Build** (`npm --prefix frontend run build`): `tsc -b && vite build` transformed `2237` modules and built cleanly in `6.94s`.
+- **Live Local Calculator & Provider-Free Dry-Run Matrix** (updated backend `127.0.0.1:8000`, frontend `127.0.0.1:5173`):
+  - `"Calculate 247 * 36."` -> `8892`, `model_calls=0`, `assurance=verified`; `"Calculate the exact value of 19 * 43."` -> `817`, `model_calls=0`, `assurance=verified`.
+  - Dry runs (`no_provider_requests_made=true`): `smoke` -> `16` (`balanced`), `15` (`speed`), `15` (`cost_efficiency`), `19` (`reliability`); `full` -> `54` (`balanced`), `51` (`speed`), `51` (`cost_efficiency`), `64` (`reliability`).
+- **Pending Release Validation**: No post-optimization live Gemini benchmark was run in Phase 6A (only historical `32b82d7fabd04adbbc803002f2e019f2` and `ecffcc370ae1447fbec3fceb7509cb4f` exist, preserved unmodified). Live browser visual QA (`DevToolsActivePort` inactive) and one subsequent live evaluation of held-out cases remain pending user authorization.

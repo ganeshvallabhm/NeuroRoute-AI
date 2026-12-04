@@ -301,3 +301,254 @@ def test_provider_outage_blocks_same_provider_escalation_but_allows_independent_
         node["component_id"] == "model.verifier" and node["status"] == "completed"
         for node in hybrid_res["workflow_graph"]["nodes"]
     )
+
+
+def test_phase6a_task_aware_stopping_and_retrieval_without_redundant_verifier() -> None:
+    calls: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json as _json
+
+        payload = _json.loads(request.content.decode("utf-8"))
+        calls.append({"url": str(request.url), "payload": payload})
+        user_text = payload["contents"][-1]["parts"][0]["text"]
+        if "verify whether the candidate answer" in user_text.lower():
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [{"content": {"parts": [{"text": "PASS: Grounded."}]}, "finishReason": "STOP"}],
+                    "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 4, "totalTokenCount": 16},
+                },
+            )
+        if "json" in user_text.lower() or "systemInstruction" in payload:
+            # First lightweight call returns fenced JSON; escalated advanced returns clean raw JSON
+            text = (
+                '```json\n{"status":"ready","count":2}\n```'
+                if "gemini-3.5-flash-lite" in str(request.url)
+                else '{"status":"ready","count":2}'
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [{"content": {"parts": [{"text": text}]}, "finishReason": "STOP"}],
+                    "usageMetadata": {"promptTokenCount": 15, "candidatesTokenCount": 8, "totalTokenCount": 23},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [{"text": "The orbital battery swap interval is every 45 cycles."}]
+                        },
+                        "finishReason": "STOP",
+                    }
+                ],
+                "usageMetadata": {"promptTokenCount": 25, "candidatesTokenCount": 12, "totalTokenCount": 37},
+            },
+        )
+
+    app = create_app(settings=_gemini_settings(), transport=httpx.MockTransport(handler))
+    client = TestClient(app)
+
+    # 1. Pure arithmetic with explicit "exact" keyword still stops at tool.calculator (0 model calls)
+    math_res = client.post("/api/v1/infer", json={"query": "Calculate the exact value of 19 * 43"}).json()
+    assert math_res["final_answer"] == "817"
+    assert math_res["model_calls"] == 0
+    assert math_res["assurance_state"] == "verified"
+    assert calls == []
+
+    # 2. Single-hop document lookup executes retrieve_1 -> synth_1 (lightweight) in 1 call with 0 escalations
+    up = client.post(
+        "/api/v1/documents/upload",
+        files={
+            "file": (
+                "orbital_bulletin.txt",
+                b"Orbital Telemetry Bulletin: The backup battery swap interval is 45 cycles for active pods.",
+                "text/plain",
+            )
+        },
+    ).json()
+    doc_res = client.post(
+        "/api/v1/infer",
+        json={
+            "query": "According to the uploaded telemetry bulletin, what is the backup battery swap interval?",
+            "document_ids": [up["document_id"]],
+            "optimization_preference": "balanced",
+        },
+    ).json()
+    assert doc_res["execution_status"] == "completed"
+    assert doc_res["model_calls"] == 1
+    assert doc_res["escalation_events"] == []
+    assert [n["component_id"] for n in doc_res["workflow_graph"]["nodes"]] == [
+        "tool.tfidf_retriever",
+        "model.lightweight",
+    ]
+    assert len(calls) == 1
+
+    # 3. Markdown-fenced JSON is rejected strictly and escalates to advanced WITHOUT calling verifier
+    calls.clear()
+    json_esc = client.post(
+        "/api/v1/infer",
+        json={
+            "query": "Return valid JSON with keys status and count.",
+            "optimization_preference": "balanced",
+            "require_structured_output": True,
+        },
+    ).json()
+    assert json_esc["execution_status"] == "completed"
+    assert json_esc["final_answer"] == '{"status":"ready","count":2}'
+    assert json_esc["model_calls"] == 2
+    assert len(json_esc["escalation_events"]) == 1
+    assert "systemInstruction" in calls[0]["payload"]
+    assert not any(n["component_id"] == "model.verifier" for n in json_esc["workflow_graph"]["nodes"])
+
+    # 4. Raw valid JSON on first call stops immediately at 1 lightweight call with 0 escalations
+    calls.clear()
+    app_ok = create_app(
+        settings=_gemini_settings(
+            neuroroute_lightweight_model_id="gemini-3-flash-preview",
+        ),
+        transport=httpx.MockTransport(handler),
+    )
+    raw_json_res = TestClient(app_ok).post(
+        "/api/v1/infer",
+        json={
+            "query": "Return valid JSON with keys status and count.",
+            "optimization_preference": "balanced",
+            "require_structured_output": True,
+        },
+    ).json()
+    assert raw_json_res["model_calls"] == 1
+    assert raw_json_res["escalation_events"] == []
+    assert any(c["check_name"] == "structured_json_syntax" and c["passed"] is True for c in raw_json_res["verification_results"])
+
+
+def test_phase6a_preserves_verifier_for_reliability_and_reuses_valid_synthesis() -> None:
+    request_urls: list[str] = []
+    verifier_attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal verifier_attempts
+        import json as _json
+
+        request_urls.append(str(request.url))
+        payload = _json.loads(request.content.decode("utf-8"))
+        user_text = payload["contents"][-1]["parts"][0]["text"]
+        if "verify whether the candidate answer" in user_text.lower():
+            verifier_attempts += 1
+            if verifier_attempts == 1:
+                return httpx.Response(503, text="verifier overloaded")
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [{"content": {"parts": [{"text": "PASS: Valid reasoning."}]}, "finishReason": "STOP"}],
+                    "usageMetadata": {"promptTokenCount": 20, "candidatesTokenCount": 5, "totalTokenCount": 25},
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Caching cuts tail latency by avoiding repeated slow lookups."}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 18, "candidatesTokenCount": 11, "totalTokenCount": 29},
+            },
+        )
+
+    app = create_app(
+        settings=_gemini_settings(neuroroute_max_transient_retries=0),
+        transport=httpx.MockTransport(handler),
+    )
+    res = TestClient(app).post(
+        "/api/v1/infer",
+        json={
+            "query": "Explain why response caching reduces tail latency step by step.",
+            "optimization_preference": "reliability",
+            "max_escalations": 2,
+        },
+    ).json()
+    assert res["execution_status"] == "completed"
+    # synth_1 (1 call) + verify_1 failed (1 call) + reused synth_1 -> verify_esc_1 succeeded (1 call) = 3 calls
+    assert res["model_calls"] == 3
+    assert len(res["escalation_events"]) == 1
+    assert "Reused completed synth_1" in res["escalation_events"][0]["action_taken"]
+    synth_nodes = [n for n in res["workflow_graph"]["nodes"] if n["node_id"].startswith("synth")]
+    assert len(synth_nodes) == 1
+    assert synth_nodes[0]["status"] == "completed"
+
+
+def test_phase6a_deduplicates_chunks_and_distinguishes_optimization_modes() -> None:
+    from app.engine.estimator import ComplexityAnalysisInput, analyze_request_complexity
+    from app.engine.executor import _compose_model_prompt
+    from app.schemas.infer import InferRequest, WorkflowNodeSpec
+
+    app = create_app(settings=_gemini_settings())
+    planner = app.state.orchestrator._planner
+    analysis = analyze_request_complexity(
+        ComplexityAnalysisInput(
+            query="According to the uploaded report, analyze the outage cause and trade-off.",
+            available_document_count=1,
+        )
+    )
+
+    graphs = {
+        pref: planner.plan_initial_graph(
+            request=InferRequest(query=analysis.query, optimization_preference=pref, max_model_calls=4),
+            analysis=analysis,
+        )
+        for pref in ("speed", "cost_efficiency", "balanced", "reliability")
+    }
+    assert any(n.component_id == "model.lightweight" for n in graphs["speed"].nodes)
+    assert any(n.component_id == "model.advanced" for n in graphs["reliability"].nodes)
+    assert not any(n.component_id == "model.verifier" for n in graphs["speed"].nodes)
+    assert not any(n.component_id == "model.verifier" for n in graphs["cost_efficiency"].nodes)
+    assert any(n.component_id == "model.verifier" for n in graphs["reliability"].nodes)
+
+    top_ks = {
+        pref: next(n.input_params["top_k"] for n in g.nodes if n.component_id == "tool.tfidf_retriever")
+        for pref, g in graphs.items()
+    }
+    assert top_ks["speed"] < top_ks["cost_efficiency"] < top_ks["balanced"] < top_ks["reliability"]
+
+    # Deduplicate overlapping chunks across multiple retrieve dependencies
+    composed = _compose_model_prompt(
+        "What is the quota?",
+        WorkflowNodeSpec(
+            node_id="synth_1",
+            component_id="model.lightweight",
+            dependencies=["retrieve_1", "retrieve_esc_1"],
+        ),
+        {
+            "retrieve_1": {
+                "hits": [
+                    {
+                        "document_id": "d1",
+                        "chunk_id": "c1",
+                        "page_number": 1,
+                        "score": 0.8,
+                        "excerpt": "Duplicate passage alpha.",
+                    }
+                ]
+            },
+            "retrieve_esc_1": {
+                "hits": [
+                    {
+                        "document_id": "d1",
+                        "chunk_id": "c1",
+                        "page_number": 1,
+                        "score": 0.8,
+                        "excerpt": "Duplicate passage alpha.",
+                    },
+                    {
+                        "document_id": "d1",
+                        "chunk_id": "c2",
+                        "page_number": 2,
+                        "score": 0.5,
+                        "excerpt": "Distinct passage beta.",
+                    },
+                ]
+            },
+        },
+    )
+    assert composed["prompt"].count("Duplicate passage alpha.") == 1
+    assert "Distinct passage beta." in composed["prompt"]

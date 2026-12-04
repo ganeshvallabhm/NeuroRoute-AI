@@ -815,22 +815,30 @@ function aggregateNumber(
   rows: BenchmarkResultDTO[],
   read: (result: BenchmarkResultDTO) => number | null,
   zeroWhenNoCalls = false,
-): { total: number; reported: number; unknown: number } {
+): { total: number; reported: number; unknown: number; notApplicable: number } {
   let total = 0;
   let reported = 0;
   let unknown = 0;
+  let notApplicable = 0;
   for (const row of rows) {
     const value = read(row);
     if (value !== null) {
       total += value;
       reported += 1;
-    } else if (zeroWhenNoCalls && row.logical_model_calls === 0) {
+    } else if (zeroWhenNoCalls && row.status === "completed" && row.logical_model_calls === 0) {
       reported += 1;
+    } else if (
+      zeroWhenNoCalls
+      && row.status === "unsupported"
+      && row.logical_model_calls === 0
+      && row.cost_status === "not_applicable"
+    ) {
+      notApplicable += 1;
     } else {
       unknown += 1;
     }
   }
-  return { total, reported, unknown };
+  return { total, reported, unknown, notApplicable };
 }
 
 function BenchmarkBars({ title, values, suffix = "" }: {
@@ -1172,11 +1180,15 @@ function BenchmarksPage() {
         ),
       ),
     );
-    const showSum = (value: { total: number; reported: number; unknown: number }) =>
+    const showSum = (value: { total: number; reported: number; unknown: number; notApplicable: number }) =>
       !rows.length
         ? "Unavailable"
         : value.unknown
         ? `${value.reported ? `${benchmarkNumber(value.total)} known` : "Unavailable"} · ${value.reported}/${rows.length} reported`
+        : value.reported === 0 && value.notApplicable > 0
+        ? "Not applicable"
+        : value.notApplicable > 0
+        ? `${benchmarkNumber(value.total)} · ${value.notApplicable} not applicable`
         : benchmarkNumber(value.total);
     return {
       pipeline,
@@ -1199,11 +1211,48 @@ function BenchmarksPage() {
       medianValue: latencies.length ? (latencies.length % 2 ? latencies[(latencies.length - 1) / 2] : (latencies[latencies.length / 2 - 1] + latencies[latencies.length / 2]) / 2) : null,
       p95Value: latencies.length ? latencies[p95Index] : null,
       callsValue: modelCallTotal,
-      tokenValue: rows.length > 0 && tokenTotal.unknown === 0 ? tokenTotal.total : null,
+      tokenValue: rows.length > 0 && tokenTotal.unknown === 0 && tokenTotal.reported > 0 ? tokenTotal.total : null,
+      tokenReportedCount: tokenTotal.reported,
       passed,
       completed,
     };
   });
+
+  const overallRows = benchmarkPipelines.map((pipeline) => {
+    const pRows = results.filter(
+      (row) => allRecordedCaseIds.includes(row.case_id) && row.pipeline === pipeline,
+    );
+    const totalCases = allRecordedCaseIds.length;
+    const passed = pRows.filter((row) => row.grade.passed).length;
+    const completed = pRows.filter((row) => row.status === "completed").length;
+    const unsupported = pRows.filter((row) => row.status === "unsupported").length;
+    return { pipeline, totalCases, passed, completed, unsupported };
+  });
+
+  const lightMetrics = metricRows.find((row) => row.pipeline === "fixed_lightweight");
+  const advMetrics = metricRows.find((row) => row.pipeline === "fixed_advanced");
+  const adaptiveMetrics = metricRows.find((row) => row.pipeline === "adaptive");
+  const tradeoffSummaryParts: string[] = [];
+  if (adaptiveMetrics && commonCount > 0) {
+    if (
+      adaptiveMetrics.medianValue !== null
+      && ((lightMetrics?.medianValue !== null && lightMetrics?.medianValue !== undefined && adaptiveMetrics.medianValue > lightMetrics.medianValue)
+        || (advMetrics?.medianValue !== null && advMetrics?.medianValue !== undefined && adaptiveMetrics.medianValue > advMetrics.medianValue))
+    ) {
+      tradeoffSummaryParts.push(
+        `Matched-case median latency for NeuroRoute adaptive (${benchmarkNumber(adaptiveMetrics.medianValue, " ms")}) was slower than fixed baselines (${benchmarkNumber(lightMetrics?.medianValue, " ms")} lightweight, ${benchmarkNumber(advMetrics?.medianValue, " ms")} advanced).`,
+      );
+    }
+    if (
+      adaptiveMetrics.tokenValue !== null
+      && ((lightMetrics?.tokenValue !== null && lightMetrics?.tokenValue !== undefined && adaptiveMetrics.tokenValue > lightMetrics.tokenValue)
+        || (advMetrics?.tokenValue !== null && advMetrics?.tokenValue !== undefined && adaptiveMetrics.tokenValue > advMetrics.tokenValue))
+    ) {
+      tradeoffSummaryParts.push(
+        `Adaptive consumed ${benchmarkNumber(adaptiveMetrics.tokenValue)} matched tokens across ${adaptiveMetrics.calls} logical calls due to verification/escalation steps.`,
+      );
+    }
+  }
 
   const isActive = session !== null && (session.status === "queued" || session.status === "running");
   const resumeDisallowed = session?.status === "quota_exhausted"
@@ -1312,7 +1361,7 @@ function BenchmarksPage() {
         ) : null}
       </Panel>
 
-      <Panel title="Previous benchmark sessions" subtitle="Sessions are stored separately from inference history." action={<button type="button" className="icon-button" aria-label="Refresh previous sessions" onClick={() => void refreshSessions()}><RefreshCw aria-hidden="true" /></button>}>
+      <Panel title="Previous benchmark sessions" subtitle={`${sessions.length} persisted session${sessions.length === 1 ? "" : "s"} stored separately from inference history (preserving historical outage and live runs).`} action={<button type="button" className="icon-button" aria-label="Refresh previous sessions" onClick={() => void refreshSessions()}><RefreshCw aria-hidden="true" /></button>}>
         <label className="form-field benchmark-session-select"><span>Select a session</span>
           <select className="select-control" aria-label="Previous benchmark session" value={selectedSessionId} onChange={(event) => { setSelectedSessionId(event.target.value); setSession(null); setResults([]); setSessionError(null); }}>
             <option value="">No session selected</option>
@@ -1385,7 +1434,16 @@ function BenchmarksPage() {
                 <tr><th>Cost status / coverage</th>{metricRows.map((item) => <td key={item.pipeline}>{item.costStatuses}<small>{item.costCoverage}</small></td>)}</tr>
               </tbody>
             </table>
-            <p className="benchmark-estimate-note">Accuracy and completion use the same matched-case denominator. Missing telemetry remains unavailable; no percentage improvements or savings are inferred.</p>
+            <p className="benchmark-estimate-note">Accuracy and completion use the same matched-case denominator. Missing telemetry remains unavailable; zero-call deterministic completions count as 0 provider tokens; no percentage improvements or dollar savings are fabricated.</p>
+            {tradeoffSummaryParts.length ? (
+              <div className="inline-notice inline-notice--warning" role="status">
+                <CircleAlert aria-hidden="true" />
+                <span><strong>Measured trade-offs:</strong> {tradeoffSummaryParts.join(" ")}</span>
+              </div>
+            ) : null}
+            {session && (session.suite === "smoke" || commonCount < 20) ? (
+              <p className="benchmark-estimate-note">Small-sample limitation: matched comparison covers N={commonCount} case{commonCount === 1 ? "" : "s"}; evaluate on a full held-out suite before generalizing.</p>
+            ) : null}
           </div>
         ) : <div className="empty-state"><h3>No matched benchmark results</h3><p>Comparison metrics and charts stay empty until the same case IDs have persisted results from all three pipelines.</p></div>}
       </Panel>
@@ -1397,11 +1455,19 @@ function BenchmarksPage() {
           { label: `${benchmarkPipelineLabels[item.pipeline]} · P95`, value: item.p95Value, detail: item.latencyCoverage, tone: "cyan" },
         ])} />
         <BenchmarkBars title="Logical model calls" values={metricRows.map((item) => ({ label: benchmarkPipelineLabels[item.pipeline], value: item.callsValue, detail: `${item.rows.length} matched cases`, tone: item.pipeline === "adaptive" ? "violet" : undefined }))} />
-        <BenchmarkBars title="Provider-reported total tokens" values={metricRows.map((item) => ({ label: benchmarkPipelineLabels[item.pipeline], value: item.tokenValue, detail: `${item.rows.filter((row) => row.provider_total_tokens !== null || row.logical_model_calls === 0).length}/${item.rows.length} cases reported`, tone: item.pipeline === "adaptive" ? "violet" : undefined }))} />
+        <BenchmarkBars title="Provider-reported total tokens" values={metricRows.map((item) => ({ label: benchmarkPipelineLabels[item.pipeline], value: item.tokenValue, detail: `${item.tokenReportedCount}/${item.rows.length} cases reported`, tone: item.pipeline === "adaptive" ? "violet" : undefined }))} />
       </div>
 
       {unsupportedModalityCaseIds.length ? (
-        <Panel title="Adaptive-only modality coverage" subtitle="Cases unsupported by fixed text baselines are reported separately from matched comparisons.">
+        <Panel title="Adaptive-only modality coverage" subtitle="Cases unsupported by fixed text baselines are reported separately from matched comparisons alongside overall suite totals.">
+          <div className="benchmark-outcome-distribution" aria-label="Overall suite modality summary">
+            {overallRows.map((item) => (
+              <div key={item.pipeline}>
+                <strong>{benchmarkPipelineLabels[item.pipeline]} (N={item.totalCases} overall)</strong>
+                <span>{item.passed}/{item.totalCases} correct ({item.totalCases ? Math.round(item.passed / item.totalCases * 100) : 0}%) · {item.completed}/{item.totalCases} complete · {item.unsupported} unsupported</span>
+              </div>
+            ))}
+          </div>
           <div className="table-scroll"><table className="data-table">
             <thead><tr><th>Case ID</th><th>Category</th><th>Fixed lightweight</th><th>Fixed advanced</th><th>NeuroRoute adaptive</th><th>Adaptive calls / latency</th></tr></thead>
             <tbody>{unsupportedModalityCaseIds.map((caseId) => {
@@ -1456,7 +1522,7 @@ function BenchmarksPage() {
             <tbody>{filteredResults.map((row) => <tr key={row.result_id}>
               <td><code>{row.case_id}</code></td><td>{benchmarkCategoryLabels[row.category] ?? row.category}</td><td>{benchmarkPipelineLabels[row.pipeline]}</td><td><StatePill state={benchmarkOutcome(row).toLowerCase()} /></td>
               <td>Not exposed by API</td><td className="benchmark-answer-cell">{row.answer ?? "No response recorded"}</td><td>{benchmarkNumber(row.latency_ms, " ms")}</td>
-              <td>{row.logical_model_calls === null ? "Calls unknown" : `${row.logical_model_calls} calls`}<small>{row.provider_total_tokens === null ? "tokens unavailable" : `${row.provider_total_tokens} tokens`}</small></td>
+              <td>{row.logical_model_calls === null ? "Calls unknown" : `${row.logical_model_calls} calls`}<small>{row.status === "unsupported" ? "not applicable (unsupported)" : row.provider_total_tokens !== null ? `${row.provider_total_tokens} tokens` : row.status === "completed" && row.logical_model_calls === 0 ? "0 tokens (no model call)" : "tokens unknown"}</small></td>
               <td><StatePill state={row.status} /><small>{row.cost_status}</small></td>
               <td><button className="button-like benchmark-inspect-button" type="button" onClick={() => setInspectedResult(row)}>Details</button></td>
             </tr>)}</tbody>

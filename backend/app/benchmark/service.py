@@ -250,15 +250,35 @@ class BenchmarkRunner:
 
             if pipeline == "adaptive":
                 # Planning estimate only; actual orchestration may add verification/escalation.
-                estimate = sum(
-                    {
+                if configuration.optimization_preference in {"speed", "cost_efficiency"}:
+                    adaptive_weights = {
+                        "arithmetic": 0,
+                        "factual": 1,
+                        "document": 1,
+                        "compound": 1,
+                        "json": 1,
+                        "vision": 1,
+                    }
+                elif configuration.optimization_preference == "reliability":
+                    adaptive_weights = {
+                        "arithmetic": 0,
+                        "factual": 2,
+                        "document": 2,
+                        "compound": 2,
+                        "json": 2,
+                        "vision": 1,
+                    }
+                else:
+                    adaptive_weights = {
                         "arithmetic": 0,
                         "factual": 1,
                         "document": 1,
                         "compound": 2,
                         "json": 1,
                         "vision": 1,
-                    }[case.category]
+                    }
+                estimate = sum(
+                    adaptive_weights[case.category]
                     for case in dataset.cases
                     if case.case_id not in unsupported
                 )
@@ -771,6 +791,10 @@ class BenchmarkRunner:
                     cost_status = "not_applicable"
                     actual_cost = 0.0
                     estimated_cost = 0.0
+                    input_tokens = 0
+                    output_tokens = 0
+                    thinking_tokens = 0
+                    total_tokens = 0
                 elif status != "completed":
                     cost_status = "unknown"
                     actual_cost = None

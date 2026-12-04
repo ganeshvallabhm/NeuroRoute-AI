@@ -26,6 +26,7 @@ class ModelTextInput(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=2000)
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int = Field(default=256, ge=1, le=4096)
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
 
 
 class ModelTextOutput(BaseModel):
@@ -46,7 +47,8 @@ class VerifierInput(BaseModel):
     query: str = Field(min_length=1, max_length=8000)
     candidate_answer: str = Field(min_length=1, max_length=8000)
     evidence: str | None = Field(default=None, max_length=8000)
-    max_tokens: int = Field(default=256, ge=32, le=1024)
+    max_tokens: int = Field(default=96, ge=32, le=1024)
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = "minimal"
 
 
 class VerifierOutput(BaseModel):
@@ -151,6 +153,7 @@ class ModelSlotComponent(BaseComponent):
                 messages=messages,
                 temperature=parsed_input.temperature,
                 max_tokens=parsed_input.max_tokens,
+                reasoning_effort=parsed_input.reasoning_effort,
             ),
         )
         output = ModelTextOutput(
@@ -224,6 +227,7 @@ class VerifierModelComponent(BaseComponent):
                 messages=[ModelMessage(role="user", content=prompt)],
                 temperature=0.0,
                 max_tokens=parsed_input.max_tokens,
+                reasoning_effort=parsed_input.reasoning_effort,
             ),
         )
         upper = response.content.strip().upper()
