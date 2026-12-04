@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-04 (Phase 5B controlled six-case smoke benchmark execution & evidence collection)
-**Current Phase**: Phase 5B — Controlled Smoke Benchmark Executed (**`18/18` pairs persisted; external Gemini API unreachable via DNS `ConnectError`; full 20-case benchmark pending network/visual sign-off**)
+**Last Updated**: 2026-12-04 (Phase 5C provider resilience, benchmark integrity fixes & live smoke re-evaluation)
+**Current Phase**: Phase 5C — Controlled Live Smoke Benchmark Completed (**`18/18` pairs persisted in `32b82d7fabd04adbbc803002f2e019f2`; `100%` adaptive accuracy on Matched-5 & Overall-6; full 20-case benchmark & live Chrome visual QA pending**)
 
 ---
 
@@ -223,3 +223,52 @@ Checkpoint 2 was ready for frontend integration. This historical status is super
   - [BENCHMARK_REPORT.md](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/BENCHMARK_REPORT.md)
   - [benchmark-ecffcc370ae1447fbec3fceb7509cb4f.json](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/benchmark-ecffcc370ae1447fbec3fceb7509cb4f.json)
   - [benchmark-ecffcc370ae1447fbec3fceb7509cb4f.csv](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/benchmark-ecffcc370ae1447fbec3fceb7509cb4f.csv)
+
+---
+
+## Phase 5C — Provider Resilience, Integrity Fixes & Live Smoke Re-Evaluation (2026-12-04)
+
+### 1. Code Fixes Committed (`669b63e8140226c94e3c5ac310766d67c37ea9b0`)
+
+- **Provider-Aware Escalation (`app/components/base.py`, `model_components.py`, `tools/vision.py`, `engine/executor.py`, `engine/orchestrator.py`)**: Tracked endpoint outages keyed by `(provider, base_url)` in `DAGExecutionState.failed_provider_endpoints` and `error_details`; prevented pointless same-provider retries/escalations or verifier calls against unreachable/auth-failed/rate-limited endpoints while permitting independent healthy provider fallback and preserving single-model transient retries and offline deterministic tool execution (`tool.calculator`, `tool.tfidf_retriever`).
+- **CSV Metadata Parity (`app/benchmark/service.py`)**: Fixed `BenchmarkRunner.export_csv` dict ordering so `session_id`, `dataset_id`, `dataset_version`, `suite`, and `passed` overwrite `None` placeholders from model dumps across all exported rows.
+- **Cost Coverage Integrity (`app/services/telemetry.py`, `app/engine/orchestrator.py`, `app/benchmark/evaluator.py`, `app/benchmark/service.py`, `frontend/src/App.tsx`)**: Excluded failed calls and unpriced `"unknown"` calls (including unpriced `free_tier` calls) from `priced_model_calls` and `cost_coverage`; labeled `"not_applicable"` cleanly on zero-call deterministic completions.
+- **Adaptive Error Attribution (`app/schemas/infer.py`, `app/engine/orchestrator.py`, `app/benchmark/service.py`)**: Propagated prioritized `error_category`, `error_message`, and attempted/failed `model_provider`/`model_id` (including `tool.vision_handler` -> `vision` slot) into `InferResponse` and `BenchmarkResultRecord`.
+- **Benchmark Lab UI Separation & Docs (`frontend/src/App.tsx`, `docs/BENCHMARK_METHODOLOGY.md`)**: Separated matched 3-pipeline cohorts from adaptive-only modality cases (`Adaptive-only modality coverage`), flagged completed sessions containing failed pairs, clarified completed-only latency percentiles, and documented the failure-handling decision policy.
+
+### 2. Failure-Handling Decision Policy
+
+| Failure Category / Signal | Scope | HTTP Retry (`ModelCallGuard`) | Same-Provider Escalation / Verifier | Cross-Provider Healthy Fallback | Deterministic Tools (`tool.calculator` / `tool.tfidf_retriever`) | Final Execution Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| DNS / `unreachable` (`ConnectError`) | Provider `(provider, base_url)` outage | Bounded within initial call (`max_attempts`); endpoint recorded failed | Blocked if target shares failed `(provider, base_url)` | Permitted if independent healthy configured slot satisfies policy & budget | Preserved & completes normally (`0` model calls for pure math) | Explicit failed `error_category="unreachable"` (or verified offline tool answer) |
+| `auth_error` (`401`/`403`) | Provider `(provider, base_url)` outage | Blocked (`non-retryable`) | Blocked if target shares failed `(provider, base_url)` | Permitted if independent healthy configured slot exists | Preserved offline | Explicit failed `error_category="auth_error"` |
+| `rate_limited` (`429`) | Provider `(provider, base_url)` outage | Blocked (`non-retryable`) | Blocked if target shares failed `(provider, base_url)` | Permitted if independent healthy configured slot exists | Preserved offline | Explicit failed `error_category="rate_limited"` |
+| Transient `500`/`502`/`503`/`504`, `timeout`, `model_unavailable` | Model-specific / transient | Preserved up to configured attempt cap | Preserved within bounded escalation & token/call budgets | Permitted per slot configuration | Preserved offline | Retries/escalates or fails explicitly with attributed category |
+| Verification / structured output failure | Task quality signal | N/A | Preserved (e.g., `smoke-json` escalated lightweight -> advanced) | Allowed via advanced slot | Preserved offline | Escalates within `max_escalations` or returns grounded/abstained state |
+
+### 3. Live Controlled Smoke Benchmark Results (`32b82d7fabd04adbbc803002f2e019f2`)
+
+- **Historical Record Preserved**: Outage session [`ecffcc370ae1447fbec3fceb7509cb4f`](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/BENCHMARK_REPORT.md) remains unmodified in `neuroroute_benchmarks.db` and `docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/`.
+- **Preflight**: DNS resolved `generativelanguage.googleapis.com`; single authenticated probes connected for `gemini-3.5-flash-lite` (`1,385.86 ms`) and `gemini-3-flash-preview` (`7,123.48 ms`).
+- **Execution Summary**: `neuroroute-smoke` (`v1.0.0`, `6` cases, `18` sequential pairs, `max_model_calls=23`, `pacing_seconds=2`) completed `18/18` pairs in `195,715.95 ms`. Zero rows created in `inference_feedback` or `routing_feedback_stats`.
+- **Matched 5 Common Supported Text Cases (`smoke-arithmetic`, `smoke-factual`, `smoke-document`, `smoke-compound`, `smoke-json`)**:
+  - `fixed_lightweight`: `4/5` (`80.0%`) accuracy (`smoke-json` failed strict JSON due to Markdown fences), `5/5` completion, median `2,723.54 ms`, P95 `5,475.49 ms`, `5` logical calls (`5` HTTP attempts), `447` tokens, `0` escalations, `cost_coverage: 0.0`.
+  - `fixed_advanced`: `5/5` (`100.0%`) accuracy, `5/5` completion, median `9,856.45 ms`, P95 `10,875.62 ms`, `5` logical calls (`5` HTTP attempts), `1,357` tokens (`940` thinking), `0` escalations, `cost_coverage: 0.0`.
+  - `adaptive`: `5/5` (`100.0%`) accuracy (`+20.0` pp vs lightweight via `smoke-json` escalation), `5/5` completion, median `19,270.16 ms`, P95 `52,561.16 ms`, `10` logical calls (`11` HTTP attempts), `2,464` reported tokens across the `4` LLM-using cases (`0` on `smoke-arithmetic`, `27.72 ms` via AST `tool.calculator`), `4` escalations, `cost_coverage: 0.0` (`1` `not_applicable`).
+- **Overall 6-Case Suite (including `smoke-vision`)**:
+  - `fixed_lightweight`: `4/6` (`66.7%`) accuracy, `5/6` (`83.3%`) completion (`1` `unsupported_modality` on `smoke-vision`).
+  - `fixed_advanced`: `5/6` (`83.3%`) accuracy, `5/6` (`83.3%`) completion (`1` `unsupported_modality` on `smoke-vision`).
+  - `adaptive`: `6/6` (`100.0%`) accuracy, `6/6` (`100.0%`) completion (`0` unsupported; `smoke-vision` passed on `gemini-3.5-flash-lite` in `2,354.03 ms`, `1` call, `1,105` tokens), completed median `10,812.10 ms` (`10,812.095 ms`), P95 `52,561.16 ms`, `11` logical calls (`12` HTTP attempts), `3,569` reported tokens (`5/6` cases), `cost_coverage: 0.0`.
+- **Sanitized Phase 5C Evidence Artifacts**:
+  - [BENCHMARK_REPORT.md](./docs/benchmark_evidence/32b82d7fabd04adbbc803002f2e019f2/BENCHMARK_REPORT.md)
+  - [benchmark-32b82d7fabd04adbbc803002f2e019f2.json](./docs/benchmark_evidence/32b82d7fabd04adbbc803002f2e019f2/benchmark-32b82d7fabd04adbbc803002f2e019f2.json)
+  - [benchmark-32b82d7fabd04adbbc803002f2e019f2.csv](./docs/benchmark_evidence/32b82d7fabd04adbbc803002f2e019f2/benchmark-32b82d7fabd04adbbc803002f2e019f2.csv)
+
+### 4. Post-Change Automated Verification (Observed)
+
+- **Backend Pytest** (`.\backend\.venv\Scripts\python.exe -m pytest -v`): `81 passed, 1 warning in 13.43s` (isolated DBs / mocked transports; Starlette `TestClient`/httpx deprecation warning).
+- **Frontend TypeScript Check** (`npm --prefix frontend run typecheck`): `tsc -b` passed (`0` errors).
+- **Frontend Vitest** (`npm --prefix frontend test`): `1 test file passed (1)`, `11 passed (11)` in `7.32s`.
+- **Frontend Production Build** (`npm --prefix frontend run build`): `tsc -b && vite build` transformed `2237` modules and built cleanly in `7.05s`.
+- **Artifact & Isolation Audit**: CSV export passed parity against JSON (`18/18` rows populated with `session_id`, `dataset_id`, `dataset_version`, `suite`, `passed`), secret scan found `0` credential leaks, and `neuroroute.db` `inference_feedback` and `routing_feedback_stats` remain at `0` rows.
+- **Browser Visual QA Status**: Still pending live browser/DevTools check (`DevToolsActivePort` not active during CLI automation); HTTP `200` and Vitest `jsdom` checks verified cleanly. Full `20`-case `neuroroute-full` benchmark awaits explicit authorization.
