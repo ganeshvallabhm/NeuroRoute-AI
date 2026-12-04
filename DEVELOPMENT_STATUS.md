@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-04 (Antigravity handover recovery, connectivity repair, and regression verification)
-**Current Phase**: Phase 5A — Benchmark Lab integration (**Checkpoints 1–3 complete; no live benchmark run performed**)
+**Last Updated**: 2026-12-04 (Phase 5B controlled six-case smoke benchmark execution & evidence collection)
+**Current Phase**: Phase 5B — Controlled Smoke Benchmark Executed (**`18/18` pairs persisted; external Gemini API unreachable via DNS `ConnectError`; full 20-case benchmark pending network/visual sign-off**)
 
 ---
 
@@ -202,3 +202,24 @@ Checkpoint 2 was ready for frontend integration. This historical status is super
   - Executed deterministic calculator (`POST /api/v1/infer` with `"Calculate 247 * 36."`): returned `final_answer: "8892"`, `model_calls: 0`, `execution_status: "completed"`, `answer_assurance: "verified"`, workflow node `["tool.calculator"]`.
   - Verified provider-free smoke dry-run (`POST /api/v1/benchmarks/dry-run`, `suite: "smoke"`, `max_model_calls: 23`): `6` cases, `18` execution pairs, `16` estimated logical calls (`fixed_lightweight`: 5 with `smoke-vision` unsupported; `fixed_advanced`: 5 with `smoke-vision` unsupported; `adaptive`: 6 with 0 unsupported), `no_provider_requests_made: true`. No live Gemini benchmarks or external LLM probes were executed.
 - **Browser Visual Verification Status**: Blocked/unavailable in this session because Chrome remote debugging (`DevToolsActivePort` at `C:\Users\GANESH VALLABH M\AppData\Local\Google\Chrome\User Data\DevToolsActivePort`) was not active. HTTP `200` checks and Vitest `jsdom` tests are not reported as live visual browser verification.
+
+---
+
+## Phase 5B — Controlled Live Smoke Benchmark Execution (2026-12-04)
+
+- **Session ID**: `ecffcc370ae1447fbec3fceb7509cb4f`
+- **Dataset & Limits**: `neuroroute-smoke` (`v1.0.0`, 6 cases, 18 sequential case/pipeline pairs), `max_model_calls=23`, `max_execution_seconds=900`, `case_timeout_seconds=90`, `max_provider_attempts=2`, `pacing_seconds=2`, `optimization_preference=balanced`.
+- **Execution Outcome**: Session status `completed` (`18/18` pairs recorded in `90,082.81 ms`). Configured Gemini slots (`gemini-3.5-flash-lite` on `lightweight`/`vision`; `gemini-3-flash-preview` on `advanced`/`verifier`) encountered host DNS resolution failure for `generativelanguage.googleapis.com` (`ConnectError: Network connection failed`), causing all 15 LLM-requiring pairs across the three pipelines to fail cleanly within bounded retries.
+- **Matched 5-Case Comparison (`smoke-arithmetic`, `smoke-factual`, `smoke-document`, `smoke-compound`, `smoke-json`)**:
+  - `fixed_lightweight`: `0/5` (`0.0%`) accuracy, `0/5` completion, `5` failed (`unreachable`), `5` logical calls, `10` HTTP attempts, completed median/P95 latency `Unavailable`, `unknown` cost.
+  - `fixed_advanced`: `0/5` (`0.0%`) accuracy, `0/5` completion, `5` failed (`unreachable`), `5` logical calls, `10` HTTP attempts, completed median/P95 latency `Unavailable`, `unknown` cost.
+  - `adaptive`: `1/5` (`20.0%`) accuracy, `1/5` completion (`smoke-arithmetic` returned `"8892"` via deterministic `tool.calculator` in `178.99 ms` with `0` model calls, `0` HTTP attempts, `not_applicable` cost), `4` failed, `10` logical calls, `20` HTTP attempts, `8` escalations.
+- **Overall 6-Case Coverage (including `smoke-vision`)**:
+  - `fixed_lightweight`: `0/6` accuracy, `5` failed, `1` `unsupported` (`smoke-vision` fixed text-only pipeline), `5` calls / `10` HTTP attempts.
+  - `fixed_advanced`: `0/6` accuracy, `5` failed, `1` `unsupported` (`smoke-vision` fixed text-only pipeline), `5` calls / `10` HTTP attempts.
+  - `adaptive`: `1/6` (`16.7%`) accuracy, `1` completed (`smoke-arithmetic`, `178.99 ms`), `5` failed, `0` unsupported (`vision` slot configured and attempted `1` call / `2` attempts / `1` escalation before failing on `ConnectError`), `11` total calls / `22` HTTP attempts / `9` escalations.
+- **Evaluation Integrity & Limitations**: Zero routing feedback rows (`0` rows in `inference_feedback` and `routing_feedback_stats`) were written to application `neuroroute.db`; routing logic and grading rules remain unmodified; no token counts or LLM-vs-LLM efficiency/cost savings were obtained because external Gemini endpoints were unreachable via DNS.
+- **Sanitized Evidence Artifacts**:
+  - [BENCHMARK_REPORT.md](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/BENCHMARK_REPORT.md)
+  - [benchmark-ecffcc370ae1447fbec3fceb7509cb4f.json](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/benchmark-ecffcc370ae1447fbec3fceb7509cb4f.json)
+  - [benchmark-ecffcc370ae1447fbec3fceb7509cb4f.csv](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/benchmark-ecffcc370ae1447fbec3fceb7509cb4f.csv)

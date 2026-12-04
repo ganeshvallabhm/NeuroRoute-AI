@@ -1,0 +1,19 @@
+session_id,dataset_id,dataset_version,suite,case_id,pipeline,category,status,passed,model_provider,model_id,logical_model_calls,http_attempts,latency_ms,input_tokens,output_tokens,thinking_tokens,total_tokens,provider_total_tokens,escalations,cost_status,actual_billed_cost_usd,estimated_equivalent_cost_usd,error_category,error_message
+,,,,smoke-arithmetic,fixed_lightweight,arithmetic,failed,False,gemini,gemini-3.5-flash-lite,1,2,13800.26,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-arithmetic,fixed_advanced,arithmetic,failed,False,gemini,gemini-3-flash-preview,1,2,1962.48,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-arithmetic,adaptive,arithmetic,completed,True,,,0,0,178.99,,,,,,0,not_applicable,0.0,0.0,,
+,,,,smoke-factual,fixed_lightweight,factual,failed,False,gemini,gemini-3.5-flash-lite,1,2,2280.3,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-factual,fixed_advanced,factual,failed,False,gemini,gemini-3-flash-preview,1,2,1972.16,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-factual,adaptive,factual,failed,False,,,3,6,6087.83,,,,,,2,unknown,0.0,,,
+,,,,smoke-document,fixed_lightweight,document,failed,False,gemini,gemini-3.5-flash-lite,1,2,1924.15,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-document,fixed_advanced,document,failed,False,gemini,gemini-3-flash-preview,1,2,1885.85,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-document,adaptive,document,failed,False,,,2,4,3812.65,,,,,,2,unknown,0.0,0.0,,
+,,,,smoke-compound,fixed_lightweight,compound,failed,False,gemini,gemini-3.5-flash-lite,1,2,1918.63,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-compound,fixed_advanced,compound,failed,False,gemini,gemini-3-flash-preview,1,2,1928.83,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-compound,adaptive,compound,failed,False,,,2,4,3878.16,,,,,,2,unknown,0.0,0.0,,
+,,,,smoke-json,fixed_lightweight,json,failed,False,gemini,gemini-3.5-flash-lite,1,2,1966.48,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-json,fixed_advanced,json,failed,False,gemini,gemini-3-flash-preview,1,2,2090.84,,,,,,0,unknown,,,unreachable,Network connection failed (ConnectError).
+,,,,smoke-json,adaptive,json,failed,False,,,3,6,5948.75,,,,,,2,unknown,0.0,,,
+,,,,smoke-vision,fixed_lightweight,vision,unsupported,False,,,0,0,0.0,,,,,,0,not_applicable,,,unsupported_modality,Fixed text-only pipeline does not accept image inputs.
+,,,,smoke-vision,fixed_advanced,vision,unsupported,False,,,0,0,0.01,,,,,,0,not_applicable,,,unsupported_modality,Fixed text-only pipeline does not accept image inputs.
+,,,,smoke-vision,adaptive,vision,failed,False,,,1,2,1928.34,,,,,,1,unknown,0.0,,,
