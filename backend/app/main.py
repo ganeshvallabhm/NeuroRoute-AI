@@ -6,6 +6,7 @@ from typing import AsyncIterator
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 import httpx
 
 from app.adapters.registry import AdapterRegistry
@@ -144,6 +145,24 @@ def create_app(
     app.state.benchmark_orchestrator = benchmark_orchestrator
     app.state.benchmark_ingestion_service = benchmark_ingestion
     app.state.benchmark_runner = benchmark_runner
+
+    @app.get("/", include_in_schema=False)
+    async def service_info() -> dict[str, str]:
+        """Return service links for the backend root URL."""
+        api_prefix = resolved_settings.neuroroute_api_prefix.rstrip("/")
+        return {
+            "service": resolved_settings.neuroroute_app_name,
+            "version": resolved_settings.neuroroute_version,
+            "phase": resolved_settings.neuroroute_phase,
+            "health": f"{api_prefix}/health",
+            "docs": "/docs",
+            "openapi": "/openapi.json",
+        }
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        """Avoid a missing-icon response for backend root visitors."""
+        return Response(status_code=204)
 
     app.add_middleware(
         CORSMiddleware,

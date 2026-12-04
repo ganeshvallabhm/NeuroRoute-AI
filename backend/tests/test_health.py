@@ -15,12 +15,28 @@ def test_root_and_api_health_unconfigured_slots() -> None:
     app = create_app(settings=_isolated_settings())
     client = TestClient(app)
 
+    root = client.get("/")
+    assert root.status_code == 200
+    assert root.json() == {
+        "service": "NeuroRoute AI",
+        "version": "0.3.0",
+        "phase": "Phase 5A: Benchmark Lab and Adaptive Inference",
+        "health": "/api/v1/health",
+        "docs": "/docs",
+        "openapi": "/openapi.json",
+    }
+
+    favicon = client.get("/favicon.ico")
+    assert favicon.status_code == 204
+    assert not favicon.content
+
     for path in ("/health", "/api/v1/health"):
         resp = client.get(path)
         assert resp.status_code == 200
         body = resp.json()
         assert body["status"] == "ok"
         assert body["service"] == "NeuroRoute AI"
+        assert body["phase"] == "Phase 5A: Benchmark Lab and Adaptive Inference"
         assert body["configured_slots"] == 0
         assert body["total_slots"] == 4
 

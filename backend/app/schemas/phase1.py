@@ -231,6 +231,15 @@ class ComponentTelemetryStat(BaseModel):
     avg_latency_ms: float
 
 
+class CostCoverageSummary(BaseModel):
+    """Cost coverage status across persisted model executions."""
+
+    value: float | None
+    known_model_calls: int
+    unknown_model_calls: int
+    complete: bool
+
+
 class TelemetrySummaryResponse(BaseModel):
     """Aggregated telemetry overview across all persisted SQLite runs."""
 
@@ -244,4 +253,6 @@ class TelemetrySummaryResponse(BaseModel):
     total_actual_billed_cost_usd: float | None
     total_estimated_equivalent_cost_usd: float | None
     unknown_cost_execution_count: int
+    usage_missing_count: int = 0
+    cost_coverage: CostCoverageSummary | None = None
     components: list[ComponentTelemetryStat]

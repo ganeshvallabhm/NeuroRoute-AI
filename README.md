@@ -13,7 +13,7 @@ The premium Neural Command Center visual design has been adapted into the existi
 
 ## Current Status
 
-**Phase 5A Checkpoints 1–3 — benchmark datasets, execution API, persistence, and Benchmark Lab UI** are implemented and verified; no live benchmark has been run and visual approval remains pending before merge. The Phase 3 correctness and reliability pass remains verified:
+**Phase 5A Checkpoints 1–3 — benchmark datasets, execution API, persistence, and Benchmark Lab UI** are implemented and verified (plus December 4, 2026 Antigravity handover connectivity repair); no live benchmark has been run and visual browser approval remains pending before merge into `main`. The Phase 3 correctness and reliability pass remains verified:
 - **Adaptive Inference**: `POST /api/v1/infer` dynamically plans, validates (Kahn's topological sort), and executes computational DAGs asynchronously with `BudgetController` reservations, task-specific verification, heuristic confidence, bounded escalation, and `RoutingOptimizer` feedback (`/api/v1/feedback`, `/api/v1/routing/policy`).
 - **Frontend Application**: Live React/Vite app at `http://127.0.0.1:5173/` with Overview, Inference Playground, Workflow Explorer, Model Registry, Benchmark Lab, Execution History, and Architecture pages.
 - **Manual Demo Guide**: See [docs/PHASE2_DEMO_GUIDE.md](./docs/PHASE2_DEMO_GUIDE.md).
@@ -58,22 +58,39 @@ Copy-Item .env.example .env
 
 ### 2. Backend Setup & Run
 
+Recommended managed startup (checks dependencies and ports, avoids duplicate
+NeuroRoute services, and waits for readiness):
+
 ```powershell
-backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+.\scripts\start-dev.ps1
 ```
 
-Interactive OpenAPI docs: `http://127.0.0.1:8000/docs`  
-Health check: `http://127.0.0.1:8000/api/v1/health`
+The launcher prints the service URLs. Backend root: `http://127.0.0.1:8000/`,
+health: `http://127.0.0.1:8000/api/v1/health`, API docs:
+`http://127.0.0.1:8000/docs`, frontend: `http://127.0.0.1:5173/`.
 
-### 3. Frontend Setup & Run
+To stop only server windows started by this launcher:
 
-In a second terminal:
+```powershell
+.\scripts\stop-dev.ps1
+```
+
+The stop script verifies the recorded process ID, start time, launcher marker,
+and repository path, then requests a graceful window close. It never force
+terminates a process or stops an unrelated listener. If a port is occupied by
+another service, the launcher reports the conflict and leaves it untouched.
+
+Manual startup is also available in separate terminals:
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
 
 ```powershell
 npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173
 ```
 
-Open `http://127.0.0.1:5173/` in your browser.
+Stop manually started services with **Ctrl+C** in each terminal.
 
 ### 4. Run Automated Tests
 

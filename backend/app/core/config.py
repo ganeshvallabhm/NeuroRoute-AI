@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     neuroroute_env: str = "development"
     neuroroute_app_name: str = "NeuroRoute AI"
     neuroroute_version: str = "0.3.0"
-    neuroroute_phase: str = "Phase 2: Dynamic DAG Planning, Verification, Escalation & Playground"
+    neuroroute_phase: str = "Phase 5A: Benchmark Lab and Adaptive Inference"
     neuroroute_api_prefix: str = "/api/v1"
     neuroroute_backend_host: str = "127.0.0.1"
     neuroroute_backend_port: int = 8000

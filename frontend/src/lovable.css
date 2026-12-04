@@ -267,6 +267,7 @@ html.light {
 .sidebar-status small { color: var(--text-tertiary); font-size: 10px; }
 .status-indicator { display: inline-block; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--router-emerald); }
 .status-indicator--preview { background: var(--router-amber); box-shadow: 0 0 10px color-mix(in oklab, var(--router-amber) 38%, transparent); }
+.status-indicator--error { background: var(--router-coral); box-shadow: 0 0 10px color-mix(in oklab, var(--router-coral) 38%, transparent); }
 .status-indicator--muted { background: var(--text-tertiary); }
 .sidebar-footer__tagline { display: flex; align-items: center; gap: 6px; margin-top: 13px; padding: 9px 7px 0; border-top: 1px solid var(--sidebar-border); color: var(--text-tertiary); font-size: 10px; }
 .sidebar-footer__tagline svg { width: 13px; height: 13px; color: var(--router-lavender); }

@@ -43,6 +43,7 @@ data/
 logs/
 uploads/
 *.log
+.neuroroute-dev/
 
 # OS & Editor
 .DS_Store

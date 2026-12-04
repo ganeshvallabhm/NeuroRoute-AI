@@ -11,6 +11,8 @@ export interface HealthResponse {
   timestamp: string;
   configured_slots: number;
   total_slots: number;
+  database_ready?: boolean;
+  registered_components?: number;
 }
 
 export interface SlotStatus {
@@ -63,9 +65,10 @@ export function getApiBaseUrl(): string {
 }
 
 export function isRequestAbortError(error: unknown): boolean {
-  return error instanceof DOMException
-    ? error.name === "AbortError"
-    : error instanceof Error && error.name === "AbortError";
+  if (error instanceof DOMException) return error.name === "AbortError";
+  if (error instanceof Error) return error.name === "AbortError";
+  return typeof error === "object" && error !== null && "name" in error
+    && (error as { name?: unknown }).name === "AbortError";
 }
 
 export class RequestTimeoutError extends Error {

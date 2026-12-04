@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -148,7 +149,9 @@ function MetricTile({ label, value, detail, tone = "neutral" }: {
   return <div className={`metric-tile metric-tile--${tone}`}><span className="metric-tile__label">{label}</span><strong className="metric-tile__value">{value}</strong><span className="metric-tile__detail">{detail}</span></div>;
 }
 
-function InferencePage() {
+type BackendConnectionStatus = "checking" | "connected" | "degraded" | "unreachable";
+
+function InferencePage({ backendStatus }: { backendStatus: BackendConnectionStatus }) {
   const [query, setQuery] = useState("");
   const [preference, setPreference] = useState<OptimizationPreference>("balanced");
   const [maxModelCalls, setMaxModelCalls] = useState(4);
@@ -169,8 +172,10 @@ function InferencePage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchDocuments(controller.signal).then((value) => setDocs(value.documents)).catch((err) => {
-      if (!isRequestAbortError(err)) setError("Document list unavailable.");
+    void fetchDocuments(controller.signal).then((value) => {
+      if (!controller.signal.aborted) setDocs(value.documents);
+    }).catch((err) => {
+      if (!isRequestAbortError(err) && !controller.signal.aborted) setError("Document list unavailable.");
     });
     return () => controller.abort();
   }, []);
@@ -248,9 +253,17 @@ function InferencePage() {
 
   const costCoverage = result?.cost_coverage;
 
+  const statusBadgeLabel = backendStatus === "connected"
+    ? "LIVE BACKEND"
+    : backendStatus === "degraded"
+    ? "BACKEND DEGRADED"
+    : backendStatus === "unreachable"
+    ? "BACKEND OFFLINE"
+    : "CHECKING BACKEND";
+
   return (
     <div className="page-stack playground-page">
-      <PageIntro eyebrow="INFERENCE WORKSPACE · SNH-AI-02" title="Inference Playground" description="Submit real requests through the NeuroRoute adaptive DAG." action={<span className="preview-flag"><span className="preview-flag__dot" />LIVE BACKEND</span>} />
+      <PageIntro eyebrow="INFERENCE WORKSPACE · SNH-AI-02" title="Inference Playground" description="Submit real requests through the NeuroRoute adaptive DAG." action={<span className="preview-flag"><span className="preview-flag__dot" />{statusBadgeLabel}</span>} />
       <Panel className="composer-panel">
         <div className="composer-topline">
           <div><span className="eyebrow">REQUEST COMPOSER</span><small>Real inference · bounded execution</small></div>
@@ -260,8 +273,8 @@ function InferencePage() {
         <textarea id="neuro-query" aria-label="Inference query" className="query-input" value={query} onChange={(event) => setQuery(event.target.value)} rows={3} placeholder="Enter a query, document question, calculation, or vision task…" />
         <div className="composer-controls">
           <div className="composer-attachments">
-            <label className="button-like upload-button"><input type="file" accept=".txt,.pdf" onChange={(event) => void uploadDocument(event.target.files?.[0])} /><FileText aria-hidden="true" />Add PDF/TXT</label>
-            <label className="button-like upload-button"><input type="file" accept="image/png,image/jpeg" onChange={(event) => attachImage(event.target.files?.[0])} /><Image aria-hidden="true" />Add image</label>
+            <label className="button-like upload-button"><input type="file" accept=".txt,.pdf" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void uploadDocument(file); }} /><FileText aria-hidden="true" />Add PDF/TXT</label>
+            <label className="button-like upload-button"><input type="file" accept="image/png,image/jpeg" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; attachImage(file); }} /><Image aria-hidden="true" />Add image</label>
             {docs.map((doc) => (
               <label className="file-chip" key={doc.document_id}>
                 <input type="checkbox" checked={selectedDocs.includes(doc.document_id)} onChange={() => setSelectedDocs((current) => current.includes(doc.document_id) ? current.filter((id) => id !== doc.document_id) : [...current, doc.document_id])} />
@@ -296,7 +309,7 @@ function InferencePage() {
             ))}
           </div>
         </div>
-        {error ? <div className="inline-notice tone-warning" role="alert">{error}</div> : null}
+        {error ? <div className="inline-notice inline-notice--warning" role="alert">{error}</div> : null}
       </Panel>
 
       {budgetOpen ? (
@@ -370,11 +383,12 @@ function WorkflowPage() {
   useEffect(() => {
     const controller = new AbortController();
     void fetchTelemetryRuns(50, controller.signal).then((response) => {
+      if (controller.signal.aborted) return;
       setRuns(response.runs);
       const inferenceRun = response.runs.find((run) => run.endpoint === "/api/v1/infer");
       if (inferenceRun) setSelectedRun(inferenceRun.run_id);
     }).catch((err) => {
-      if (isRequestAbortError(err)) return;
+      if (isRequestAbortError(err) || controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Unable to load execution history.");
     });
     return () => controller.abort();
@@ -384,8 +398,12 @@ function WorkflowPage() {
     if (!selectedRun) return;
     const controller = new AbortController();
     setError(null);
-    void fetchRunWorkflow(selectedRun, controller.signal).then((value) => setWorkflow({ workflow_graph: value.workflow_graph, graph_revisions: value.graph_revisions })).catch((err) => {
-      if (isRequestAbortError(err)) return;
+    void fetchRunWorkflow(selectedRun, controller.signal).then((value) => {
+      if (!controller.signal.aborted) {
+        setWorkflow({ workflow_graph: value.workflow_graph, graph_revisions: value.graph_revisions });
+      }
+    }).catch((err) => {
+      if (isRequestAbortError(err) || controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Unable to load workflow.");
     });
     return () => controller.abort();
@@ -394,7 +412,7 @@ function WorkflowPage() {
   return (
     <div className="page-stack">
       <PageIntro eyebrow="EXECUTION GRAPH · LIVE" title="Workflow Explorer" description="Inspect the real DAG and revision history from persisted inference runs." />
-      {error ? <div className="inline-notice tone-warning" role="alert">{error}</div> : null}
+      {error ? <div className="inline-notice inline-notice--warning" role="alert">{error}</div> : null}
       <Panel title="Run selection" subtitle="Newest persisted inference runs">
         <select className="select-control" value={selectedRun ?? ""} onChange={(event) => setSelectedRun(event.target.value)}>
           <option value="">Select a run</option>
@@ -413,16 +431,37 @@ function WorkflowPage() {
   );
 }
 
-function OverviewPage() {
+function OverviewPage({
+  onHealthUpdate,
+}: {
+  onHealthUpdate?: (health: HealthResponse | null, error: string | null) => void;
+}) {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [summary, setSummary] = useState<TelemetrySummaryResponse | null>(null);
   const [models, setModels] = useState<ModelsStatusResponse | null>(null);
   const [policy, setPolicy] = useState<RoutingPolicyResponse | null>(null);
   const [runs, setRuns] = useState<TelemetryRunDTO[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sourceErrors, setSourceErrors] = useState<{
+    health?: string;
+    summary?: string;
+    models?: string;
+    policy?: string;
+    runs?: string;
+  }>({});
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const onHealthUpdateRef = useRef(onHealthUpdate);
+  onHealthUpdateRef.current = onHealthUpdate;
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    setSourceErrors({});
+    const formatReason = (reason: unknown, fallback: string) =>
+      reason instanceof Error ? reason.message : fallback;
+
     Promise.allSettled([
       fetchHealth(controller.signal),
       fetchTelemetrySummary(controller.signal),
@@ -431,22 +470,76 @@ function OverviewPage() {
       fetchTelemetryRuns(8, controller.signal),
     ])
       .then((results) => {
-        if (results[0].status === "fulfilled") setHealth(results[0].value);
-        if (results[1].status === "fulfilled") setSummary(results[1].value);
-        if (results[2].status === "fulfilled") setModels(results[2].value);
-        if (results[3].status === "fulfilled") setPolicy(results[3].value);
-        if (results[4].status === "fulfilled") setRuns(results[4].value.runs);
-        const realFailures = results.filter((result) => result.status === "rejected")
-          .map((result) => result.status === "rejected" ? result.reason : null)
-          .filter((reason) => !isRequestAbortError(reason));
-        if (realFailures.length > 0) setError("Some backend telemetry sources are unavailable.");
+        if (controller.signal.aborted) return;
+
+        const nextSourceErrors: {
+          health?: string;
+          summary?: string;
+          models?: string;
+          policy?: string;
+          runs?: string;
+        } = {};
+        const failedNames: string[] = [];
+
+        if (results[0].status === "fulfilled") {
+          setHealth(results[0].value);
+          onHealthUpdateRef.current?.(results[0].value, null);
+        } else if (!isRequestAbortError(results[0].reason)) {
+          const msg = formatReason(results[0].reason, "Health endpoint unreachable.");
+          setHealth(null);
+          nextSourceErrors.health = msg;
+          failedNames.push("health");
+          onHealthUpdateRef.current?.(null, msg);
+        }
+
+        if (results[1].status === "fulfilled") {
+          setSummary(results[1].value);
+        } else if (!isRequestAbortError(results[1].reason)) {
+          setSummary(null);
+          nextSourceErrors.summary = formatReason(results[1].reason, "Telemetry summary unavailable.");
+          failedNames.push("telemetry summary");
+        }
+
+        if (results[2].status === "fulfilled") {
+          setModels(results[2].value);
+        } else if (!isRequestAbortError(results[2].reason)) {
+          setModels(null);
+          nextSourceErrors.models = formatReason(results[2].reason, "Model slot status unavailable.");
+          failedNames.push("model status");
+        }
+
+        if (results[3].status === "fulfilled") {
+          setPolicy(results[3].value);
+        } else if (!isRequestAbortError(results[3].reason)) {
+          setPolicy(null);
+          nextSourceErrors.policy = formatReason(results[3].reason, "Routing policy unavailable.");
+          failedNames.push("routing policy");
+        }
+
+        if (results[4].status === "fulfilled") {
+          setRuns(results[4].value.runs);
+        } else if (!isRequestAbortError(results[4].reason)) {
+          setRuns([]);
+          nextSourceErrors.runs = formatReason(results[4].reason, "Recent runs unavailable.");
+          failedNames.push("execution runs");
+        }
+
+        setSourceErrors(nextSourceErrors);
+        if (failedNames.length === 5) {
+          setError("Backend API is unreachable. Ensure the FastAPI server is running and retry.");
+        } else if (failedNames.length > 0) {
+          setError(`Some backend telemetry sources are unavailable (${failedNames.join(", ")}).`);
+        }
       })
       .catch((err) => {
-        if (isRequestAbortError(err)) return;
+        if (isRequestAbortError(err) || controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : "Overview unavailable.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [refreshNonce]);
 
   const statusCounts = summary?.runs_by_status ?? {};
   const successfulRuns = Object.entries(statusCounts)
@@ -464,12 +557,37 @@ function OverviewPage() {
     ? latencyValues.reduce((sum, value) => sum + value, 0) / latencyValues.length
     : null;
 
+  const backendTileValue = health
+    ? (health.database_ready === false ? "DEGRADED" : health.status.toUpperCase())
+    : sourceErrors.health
+    ? "Offline"
+    : "Checking…";
+  const backendTileDetail = health
+    ? (health.database_ready === false ? "SQLite database unavailable" : `${health.configured_slots}/${health.total_slots} slots configured`)
+    : sourceErrors.health
+    ? sourceErrors.health
+    : "Contacting /api/v1/health";
+  const backendTileTone = health
+    ? (health.database_ready === false ? "amber" : "green")
+    : sourceErrors.health
+    ? "coral"
+    : "amber";
+
   return (
     <div className="page-stack">
-      <PageIntro eyebrow="SYSTEM OVERVIEW · LOCAL" title="NeuroRoute Command" description="Measured backend health, execution volume, and cost coverage." />
-      {error ? <div className="inline-notice tone-warning" role="alert">{error}</div> : null}
+      <PageIntro
+        eyebrow="SYSTEM OVERVIEW · LOCAL"
+        title="NeuroRoute Command"
+        description="Measured backend health, execution volume, and cost coverage."
+        action={(
+          <button type="button" className="button-like" onClick={() => setRefreshNonce((n) => n + 1)} disabled={loading}>
+            <RefreshCw aria-hidden="true" />{loading ? "Refreshing…" : "Refresh"}
+          </button>
+        )}
+      />
+      {error ? <div className="inline-notice inline-notice--warning" role="alert"><CircleAlert aria-hidden="true" />{error}</div> : null}
       <div className="overview-metrics-grid">
-        <MetricTile label="Backend" value={health?.status.toUpperCase() ?? "Checking"} detail={health ? `${health.configured_slots}/${health.total_slots} slots configured` : "No live health response"} tone="green" />
+        <MetricTile label="Backend" value={backendTileValue} detail={backendTileDetail} tone={backendTileTone} />
         <MetricTile label="Total runs" value={summary?.total_runs === undefined ? "—" : String(summary.total_runs)} detail="persisted executions" tone="violet" />
         <MetricTile label="Successful" value={summary ? String(successfulRuns) : "—"} detail="completed runs" tone="green" />
         <MetricTile label="Failed" value={summary ? String(failedRuns) : "—"} detail="failed or errored runs" tone="coral" />
@@ -480,19 +598,45 @@ function OverviewPage() {
       </div>
       <div className="overview-layout">
         <Panel title="Recent execution activity" subtitle="Latest persisted backend runs" className="overview-activity-panel">
-          {runs.length > 0 ? <div className="activity-list">{runs.map((run) => <div className="activity-row" key={run.run_id}><div><code>{run.run_id.slice(0, 12)}</code><span>{run.request_summary || "No request summary"}</span></div><StatePill state={run.status} /><strong>{run.total_latency_ms === null ? "Unknown" : `${Math.round(run.total_latency_ms)} ms`}</strong></div>)}</div> : <div className="empty-state"><h3>No execution activity</h3><p>Execute a request to begin telemetry.</p></div>}
+          {runs.length > 0 ? (
+            <div className="activity-list">{runs.map((run) => <div className="activity-row" key={run.run_id}><div><code>{run.run_id.slice(0, 12)}</code><span>{run.request_summary || "No request summary"}</span></div><StatePill state={run.status} /><strong>{run.total_latency_ms === null ? "Unknown" : `${Math.round(run.total_latency_ms)} ms`}</strong></div>)}</div>
+          ) : sourceErrors.runs ? (
+            <div className="empty-state"><h3>Execution activity unavailable</h3><p>{sourceErrors.runs}</p></div>
+          ) : (
+            <div className="empty-state"><h3>No execution activity</h3><p>Execute a request to begin telemetry.</p></div>
+          )}
         </Panel>
         <div className="overview-side-column">
           <Panel title="Configured models" subtitle="Live slot registry">
-            {models?.slots?.length ? models.slots.map((slot) => <div className="health-row" key={slot.slot}><span>{slot.slot}</span><strong>{slot.configured ? "Configured" : "Unconfigured"}</strong></div>) : <div className="empty-state"><h3>Model status unavailable</h3><p>No model slot data was returned.</p></div>}
+            {models?.slots?.length ? (
+              models.slots.map((slot) => <div className="health-row" key={slot.slot}><span>{slot.slot}</span><strong>{slot.configured ? "Configured" : "Unconfigured"}</strong></div>)
+            ) : sourceErrors.models ? (
+              <div className="empty-state"><h3>Model status unavailable</h3><p>{sourceErrors.models}</p></div>
+            ) : loading ? (
+              <div className="empty-state"><h3>Checking model slots…</h3><p>Querying /api/v1/models/status.</p></div>
+            ) : (
+              <div className="empty-state"><h3>Model status unavailable</h3><p>No model slot data was returned.</p></div>
+            )}
           </Panel>
           <Panel title="Routing policy" subtitle="Historical labeled evidence">
-            {policy?.stats.length ? policy.stats.map((stat) => <div className="health-row" key={`${stat.capability_key}-${stat.component_id}`}><span>{stat.component_id}</span><strong>{stat.sample_count} samples</strong></div>) : <div className="empty-state"><h3>No routing evidence</h3><p>The 5-sample threshold has not been reached.</p></div>}
+            {policy?.stats.length ? (
+              policy.stats.map((stat) => <div className="health-row" key={`${stat.capability_key}-${stat.component_id}`}><span>{stat.component_id}</span><strong>{stat.sample_count} samples</strong></div>)
+            ) : sourceErrors.policy ? (
+              <div className="empty-state"><h3>Routing policy unavailable</h3><p>{sourceErrors.policy}</p></div>
+            ) : (
+              <div className="empty-state"><h3>No routing evidence</h3><p>The 5-sample threshold has not been reached.</p></div>
+            )}
           </Panel>
         </div>
       </div>
       <Panel title="Component utilization" subtitle="Measured component execution counts">
-        {componentStats.length ? <div className="component-utilization">{componentStats.map((component) => <div className="utilization-row" key={component.component_id}><span><code>{component.component_id}</code><small>{component.component_category}</small></span><strong>{component.execution_count}</strong><em>{Number.isFinite(component.avg_latency_ms) ? `${component.avg_latency_ms.toFixed(1)} ms avg` : "Latency unavailable"}</em></div>)}</div> : <div className="empty-state"><h3>No component telemetry</h3><p>Component utilization will appear after execution.</p></div>}
+        {componentStats.length ? (
+          <div className="component-utilization">{componentStats.map((component) => <div className="utilization-row" key={component.component_id}><span><code>{component.component_id}</code><small>{component.component_category}</small></span><strong>{component.execution_count}</strong><em>{Number.isFinite(component.avg_latency_ms) ? `${component.avg_latency_ms.toFixed(1)} ms avg` : "Latency unavailable"}</em></div>)}</div>
+        ) : sourceErrors.summary ? (
+          <div className="empty-state"><h3>Component telemetry unavailable</h3><p>{sourceErrors.summary}</p></div>
+        ) : (
+          <div className="empty-state"><h3>No component telemetry</h3><p>Component utilization will appear after execution.</p></div>
+        )}
       </Panel>
     </div>
   );
@@ -502,6 +646,7 @@ function ModelsPage() {
   const [models, setModels] = useState<ModelsStatusResponse | null>(null);
   const [components, setComponents] = useState<ComponentsResponse | null>(null);
   const [policy, setPolicy] = useState<RoutingPolicyResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const probeController = useRef<AbortController | null>(null);
 
@@ -509,13 +654,15 @@ function ModelsPage() {
     const controller = new AbortController();
     Promise.all([fetchModelsStatus(controller.signal), fetchComponents(controller.signal), fetchRoutingPolicy(controller.signal)])
       .then(([modelStatus, componentStatus, routingPolicy]) => {
+        if (controller.signal.aborted) return;
         setModels(modelStatus);
         setComponents(componentStatus);
         setPolicy(routingPolicy);
+        setError(null);
       })
       .catch((err) => {
-        if (isRequestAbortError(err)) return;
-        setMessage(err instanceof Error ? err.message : "Model registry unavailable.");
+        if (isRequestAbortError(err) || controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : "Model registry unavailable.");
       });
     return () => {
       controller.abort();
@@ -543,13 +690,14 @@ function ModelsPage() {
   return (
     <div className="page-stack">
       <PageIntro eyebrow="MODEL ASSIGNMENTS · LIVE STATUS" title="Model Registry" description="Configured provider slots and allowlisted computational components." action={<button className="run-button" type="button" onClick={() => void probe()}>Test all connections</button>} />
+      {error ? <div className="inline-notice inline-notice--warning" role="alert"><CircleAlert aria-hidden="true" />{error}</div> : null}
       {message ? <div className="inline-notice" role="status">{message}</div> : null}
       <div className="model-slot-grid">
         {models?.slots.map((slot) => (
           <Panel key={slot.slot} className="model-slot-card">
             <div className="model-slot-card__top"><div className="model-slot-icon"><Boxes aria-hidden="true" /></div><span className="model-slot-label">{slot.slot} slot</span></div>
             <div className="model-slot-card__id"><code>{slot.model_id}</code><span>{slot.provider}</span></div>
-            <div className="model-slot-card__status"><span><i className="status-indicator" />{slot.configured ? "configured" : "unconfigured"}</span></div>
+            <div className="model-slot-card__status"><span><i className={`status-indicator${slot.configured ? "" : " status-indicator--preview"}`} />{slot.configured ? "configured" : "unconfigured"}</span></div>
             {slot.missing_reason ? <p className="table-secondary">{slot.missing_reason}</p> : null}
             <button className="button-like" type="button" onClick={() => void probe(slot.slot)}>Test connection</button>
           </Panel>
@@ -573,8 +721,12 @@ function HistoryPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchTelemetryRuns(50, controller.signal).then((response) => setRuns(response.runs)).catch((err) => {
-      if (isRequestAbortError(err)) return;
+    void fetchTelemetryRuns(50, controller.signal).then((response) => {
+      if (controller.signal.aborted) return;
+      setRuns(response.runs);
+      setError(null);
+    }).catch((err) => {
+      if (isRequestAbortError(err) || controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : "Unable to load history.");
     });
     return () => controller.abort();
@@ -583,13 +735,17 @@ function HistoryPage() {
   return (
     <div className="page-stack">
       <PageIntro eyebrow="PERSISTED OBSERVABILITY" title="Execution History" description="Recent inference, tool, upload, and provider events from SQLite." />
-      {error ? <div className="inline-notice tone-warning" role="alert">{error}</div> : null}
+      {error ? <div className="inline-notice inline-notice--warning" role="alert"><CircleAlert aria-hidden="true" />{error}</div> : null}
       <Panel title="Recent runs" subtitle={`${runs.length} persisted runs loaded`}>
         {runs.length ? (
           <div className="table-scroll"><table className="data-table"><thead><tr><th>Run</th><th>Endpoint</th><th>Status</th><th>Latency</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>
             {runs.map((run) => <tr key={run.run_id}><td><code>{run.run_id.slice(0, 12)}</code></td><td>{run.endpoint}</td><td><StatePill state={run.status} /></td><td>{run.total_latency_ms === null ? "Unknown" : `${Math.round(run.total_latency_ms)} ms`}</td><td>{run.total_tokens === null ? "Unknown" : run.total_tokens}</td><td>{run.cost_status}</td></tr>)}
           </tbody></table></div>
-        ) : <div className="empty-state"><h3>No execution history</h3><p>Persisted runs will appear after backend operations.</p></div>}
+        ) : error ? (
+          <div className="empty-state"><h3>Execution history unavailable</h3><p>{error}</p></div>
+        ) : (
+          <div className="empty-state"><h3>No execution history</h3><p>Persisted runs will appear after backend operations.</p></div>
+        )}
       </Panel>
     </div>
   );
@@ -1320,6 +1476,50 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [backendStatus, setBackendStatus] = useState<BackendConnectionStatus>("checking");
+  const [backendHealth, setBackendHealth] = useState<HealthResponse | null>(null);
+  const [backendError, setBackendError] = useState<string | null>(null);
+
+  const handleHealthUpdate = useCallback((health: HealthResponse | null, healthError: string | null) => {
+    if (health) {
+      setBackendHealth(health);
+      setBackendError(null);
+      setBackendStatus(health.database_ready === false ? "degraded" : "connected");
+      return;
+    }
+    setBackendHealth(null);
+    setBackendError(healthError);
+    setBackendStatus("unreachable");
+  }, []);
+
+  useEffect(() => {
+    let activeController: AbortController | null = null;
+    const probeHealth = () => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      void fetchHealth(controller.signal)
+        .then((health) => {
+          if (controller.signal.aborted) return;
+          setBackendHealth(health);
+          setBackendError(null);
+          setBackendStatus(health.database_ready === false ? "degraded" : "connected");
+        })
+        .catch((err) => {
+          if (isRequestAbortError(err) || controller.signal.aborted) return;
+          setBackendHealth(null);
+          setBackendError(err instanceof Error ? err.message : "Backend health endpoint unreachable.");
+          setBackendStatus("unreachable");
+        });
+    };
+
+    probeHealth();
+    const timer = window.setInterval(probeHealth, 30_000);
+    return () => {
+      window.clearInterval(timer);
+      activeController?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("neuro-route-theme");
@@ -1337,14 +1537,30 @@ export default function App() {
   };
 
   const content: Record<PageId, ReactElement> = {
-    overview: <OverviewPage />,
-    playground: <InferencePage />,
+    overview: <OverviewPage onHealthUpdate={handleHealthUpdate} />,
+    playground: <InferencePage backendStatus={backendStatus} />,
     workflow: <WorkflowPage />,
     models: <ModelsPage />,
     benchmarks: <BenchmarksPage />,
     history: <HistoryPage />,
     architecture: <ArchitecturePage />,
   };
+
+  const sidebarDotClass = backendStatus === "connected"
+    ? "status-indicator"
+    : backendStatus === "degraded"
+    ? "status-indicator status-indicator--preview"
+    : backendStatus === "unreachable"
+    ? "status-indicator status-indicator--error"
+    : "status-indicator status-indicator--muted";
+
+  const sidebarStatusCopy = backendStatus === "connected" && backendHealth
+    ? `Live backend connected · ${backendHealth.configured_slots}/${backendHealth.total_slots} slots`
+    : backendStatus === "degraded"
+    ? "Backend degraded · DB unavailable"
+    : backendStatus === "unreachable"
+    ? "Backend unreachable"
+    : "Checking backend…";
 
   return (
     <div className={`app-shell${collapsed ? " app-shell--collapsed" : ""}`}>
@@ -1365,7 +1581,7 @@ export default function App() {
             </div>
           ))}
         </nav>
-        <div className="sidebar-footer"><div className="sidebar-status"><span className="status-indicator" />{collapsed ? null : <span><strong>Local prototype</strong><small>Live backend connected</small></span>}</div></div>
+        <div className="sidebar-footer" title={backendError ?? undefined}><div className="sidebar-status"><span className={sidebarDotClass} />{collapsed ? null : <span><strong>{backendHealth?.service ?? "Local prototype"}</strong><small>{sidebarStatusCopy}</small></span>}</div></div>
       </aside>
       {mobileOpen ? <button className="mobile-sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
       <div className="app-main">

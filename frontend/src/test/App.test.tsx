@@ -71,6 +71,12 @@ function mockBaseFetch() {
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (url.includes("/api/v1/telemetry/runs")) {
+      return new Response(JSON.stringify({ runs: [], total_count: 0 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     if (url.endsWith("/api/v1/telemetry/summary")) {
       return new Response(JSON.stringify({
         total_runs: 0,
@@ -177,9 +183,22 @@ describe("NeuroRoute premium frontend", () => {
   it("opens overview navigation with empty telemetry without crashing", async () => {
     mockBaseFetch();
     render(<App />);
+    expect(await screen.findByText(/Live backend connected · 4\/4 slots/)).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Overview" }));
     expect(await screen.findByRole("heading", { name: "NeuroRoute Command" })).toBeInTheDocument();
+    expect(await screen.findByText("OK")).toBeInTheDocument();
     expect(screen.getByText("No execution activity")).toBeInTheDocument();
+  });
+
+  it("reflects unreachable backend honestly in sidebar and overview", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    render(<App />);
+    expect(await screen.findByText("Backend unreachable")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(await screen.findByText("Offline")).toBeInTheDocument();
+    expect(screen.getByText(/Backend API is unreachable/)).toBeInTheDocument();
+    expect(screen.getByText("Execution activity unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Live backend connected")).not.toBeInTheDocument();
   });
 
   it("renders unknown cost coverage honestly", async () => {
@@ -445,5 +464,144 @@ describe("NeuroRoute premium frontend", () => {
     fireEvent.click((await screen.findAllByRole("button", { name: "Details" }))[0]);
     expect(await screen.findByRole("dialog", { name: "Benchmark result smoke-arithmetic" })).toBeInTheDocument();
     expect(screen.getByText(/not exposed by the benchmark API/)).toBeInTheDocument();
+  });
+
+  it("navigates remaining pages, toggles theme, opens budget controls, and supports cancel/resume", async () => {
+    const fetch = mockBaseFetch();
+    let sessionStatus: "running" | "cancelled" = "running";
+    const makeSession = (status: "running" | "cancelled") => ({
+      session_id: "session-ctrl",
+      dataset_id: "neuroroute-smoke",
+      dataset_version: "1.0.0",
+      suite: "smoke",
+      status,
+      configuration: {
+        suite: "smoke",
+        dataset_version: "1.0.0",
+        max_model_calls: 23,
+        max_execution_seconds: 900,
+        case_timeout_seconds: 90,
+        max_provider_attempts: 2,
+        pacing_seconds: 0,
+        optimization_preference: "balanced",
+      },
+      model_configuration: {},
+      progress_completed: 2,
+      progress_total: 18,
+      current_case_id: status === "running" ? "smoke-factual" : null,
+      current_pipeline: status === "running" ? "adaptive" : null,
+      elapsed_execution_ms: 1200,
+      estimated_model_calls: 16,
+      maximum_model_calls: 23,
+      aggregates: {},
+      error_message: null,
+      created_at: "2026-12-03T10:00:00Z",
+      started_at: "2026-12-03T10:00:00Z",
+      completed_at: status === "cancelled" ? "2026-12-03T10:00:02Z" : null,
+    });
+
+    fetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/health")) {
+        return new Response(JSON.stringify({
+          status: "ok", service: "NeuroRoute AI", version: "0.3.0", environment: "development",
+          phase: "Phase 5A: Benchmark Lab and Adaptive Inference", timestamp: "2026-12-04T10:00:00Z",
+          configured_slots: 4, total_slots: 4, database_ready: true, registered_components: 9,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/documents")) {
+        return new Response(JSON.stringify({ documents: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v1/telemetry/runs")) {
+        return new Response(JSON.stringify({
+          runs: [{
+            run_id: "run_calc_001", endpoint: "/api/v1/infer", request_summary: "Calculate 247 * 36.",
+            status: "completed", complexity_tier: "trivial_lookup", complexity_score: 0.05,
+            total_latency_ms: 1.2, total_prompt_tokens: null, total_completion_tokens: null,
+            total_thinking_tokens: null, total_tokens: null, estimated_equivalent_cost_usd: 0,
+            cost_status: "not_applicable", error_category: null, error_message: null,
+            created_at: "2026-12-04T10:00:00Z",
+          }],
+          total_count: 1,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/infer/run_calc_001/workflow")) {
+        return new Response(JSON.stringify({
+          run_id: "run_calc_001",
+          workflow_graph: {
+            graph_id: "g_1", revision: 0,
+            nodes: [{
+              node_id: "calc_1", component_id: "tool.calculator", dependencies: [],
+              required_capabilities: ["deterministic_arithmetic"], status: "completed",
+              latency_ms: 0.2, error_message: null,
+            }],
+            edges: [], rationale: "AST calculator",
+          },
+          graph_revisions: [], confidence: { score: 1, level: "high", is_heuristic: true, signals: [], missing_evidence: [] },
+          budget_usage: {}, termination_reason: "Completed within initial workflow and budget.",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/datasets")) {
+        return new Response(JSON.stringify([{
+          dataset_id: "neuroroute-smoke", version: "1.0.0", suite: "smoke", case_count: 6,
+          category_counts: { arithmetic: 1, factual: 1, document: 1, compound: 1, json: 1, vision: 1 },
+        }]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v1/benchmarks/sessions?")) {
+        return new Response(JSON.stringify({ sessions: [makeSession(sessionStatus)] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-ctrl/cancel") && init?.method === "POST") {
+        sessionStatus = "cancelled";
+        return new Response(JSON.stringify(makeSession("cancelled")), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-ctrl/resume") && init?.method === "POST") {
+        sessionStatus = "running";
+        return new Response(JSON.stringify(makeSession("running")), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-ctrl")) {
+        return new Response(JSON.stringify(makeSession(sessionStatus)), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/session-ctrl/results")) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    // Theme toggle
+    expect(document.documentElement.classList.contains("light")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Toggle theme" }));
+    expect(document.documentElement.classList.contains("light")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Toggle theme" }));
+    expect(document.documentElement.classList.contains("light")).toBe(false);
+
+    // Budget drawer controls
+    fireEvent.click(screen.getByRole("button", { name: "Budget" }));
+    expect(await screen.findByRole("dialog", { name: "Execution budget" })).toBeInTheDocument();
+    expect(screen.getByText("Maximum model calls")).toBeInTheDocument();
+    expect(screen.getByText("Maximum duration")).toBeInTheDocument();
+    expect(screen.getByText("Maximum token budget")).toBeInTheDocument();
+    expect(screen.getByText("Maximum escalations")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apply limits" }));
+
+    // Workflow Explorer, Execution History, Architecture
+    fireEvent.click(screen.getByRole("button", { name: "Workflow Explorer" }));
+    expect(await screen.findByRole("heading", { name: "Workflow Explorer" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: /run_calc_001/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Execution History" }));
+    expect(await screen.findByRole("heading", { name: "Execution History" })).toBeInTheDocument();
+    expect(await screen.findByText("/api/v1/infer")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Architecture" }));
+    expect(await screen.findByRole("heading", { name: "Architecture" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Adaptive inference pipeline diagram")).toBeInTheDocument();
+
+    // Benchmark Lab cancel & resume controls
+    fireEvent.click(screen.getByRole("button", { name: "Benchmark Lab" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel at safe boundary" }));
+    expect(await screen.findByRole("button", { name: "Resume session" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Resume session" }));
+    expect(await screen.findByRole("button", { name: "Cancel at safe boundary" })).toBeInTheDocument();
   });
 });

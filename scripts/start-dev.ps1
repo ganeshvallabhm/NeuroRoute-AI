@@ -1,20 +1,164 @@
 <#
 .SYNOPSIS
-    Starts NeuroRoute AI backend (FastAPI) and frontend (Vite) in separate PowerShell windows.
+    Start NeuroRoute AI backend and frontend when their ports are available.
 #>
 
-$RepoRoot = Split-Path -Parent $PSScriptRoot
+$ErrorActionPreference = "Stop"
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $BackendDir = Join-Path $RepoRoot "backend"
 $FrontendDir = Join-Path $RepoRoot "frontend"
-$VenvPython = Join-Path $BackendDir ".venv\Scripts\python.exe"
+$Python = Join-Path $BackendDir ".venv\Scripts\python.exe"
+$ViteCli = Join-Path $FrontendDir "node_modules\vite\bin\vite.js"
+$NodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
+$StateDir = Join-Path $RepoRoot ".neuroroute-dev"
+$StatePath = Join-Path $StateDir "launcher.json"
+$BackendUrl = "http://127.0.0.1:8000"
+$FrontendUrl = "http://127.0.0.1:5173"
+$PowerShellExe = Join-Path $PSHOME "powershell.exe"
 
-if (-not (Test-Path $VenvPython)) {
-    Write-Error "Backend virtual environment not found at $VenvPython"
-    exit 1
+if (-not (Test-Path $Python -PathType Leaf)) {
+    throw "Backend environment is missing: $Python. Create it using the project setup instructions; this script does not install dependencies."
+}
+if (-not (Test-Path $ViteCli -PathType Leaf)) {
+    throw "Frontend dependencies are missing: $ViteCli. Install dependencies manually with 'npm --prefix frontend ci'; this script does not install dependencies."
+}
+if (-not $NodeCommand) {
+    throw "node.exe was not found on PATH. Install/use the project's existing Node.js environment and retry."
 }
 
-Write-Host "Starting NeuroRoute AI backend on http://127.0.0.1:8000 ..."
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$BackendDir'; & '$VenvPython' -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload"
+function Get-PortListener([int]$Port) {
+    return Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+}
 
-Write-Host "Starting NeuroRoute AI frontend on http://127.0.0.1:5173 ..."
-Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$FrontendDir'; npm run dev -- --host 127.0.0.1 --port 5173"
+function Test-BackendService {
+    try {
+        $root = Invoke-RestMethod -Uri "$BackendUrl/" -TimeoutSec 2
+        $health = Invoke-RestMethod -Uri "$BackendUrl/api/v1/health" -TimeoutSec 2
+        return $root.service -eq "NeuroRoute AI" -and
+            $health.service -eq "NeuroRoute AI" -and
+            $health.status -eq "ok"
+    } catch {
+        return $false
+    }
+}
+
+function Test-FrontendService {
+    try {
+        $response = Invoke-WebRequest -Uri "$FrontendUrl/" -UseBasicParsing -TimeoutSec 2
+        return $response.StatusCode -eq 200 -and
+            $response.Content.Contains('id="root"') -and
+            $response.Content.Contains("NeuroRoute AI")
+    } catch {
+        return $false
+    }
+}
+
+function Wait-ForService([string]$Name, [scriptblock]$Probe, [int]$TimeoutSeconds = 30) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        if (& $Probe) {
+            Write-Host "$Name is ready."
+            return
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "$Name did not become ready within $TimeoutSeconds seconds. Check its launcher window for startup errors; run scripts\stop-dev.ps1 after inspecting owned processes."
+}
+
+function Start-ManagedWindow([string]$Role, [string]$Command, [string]$RunId) {
+    $markerCommand = "`$env:NEUROROUTE_DEV_OWNER='$RunId'; $Command"
+    $process = Start-Process -FilePath $PowerShellExe `
+        -ArgumentList @("-NoProfile", "-NoExit", "-Command", $markerCommand) `
+        -PassThru
+    return [pscustomobject]@{
+        role = $Role
+        pid = $process.Id
+        started_utc = $process.StartTime.ToUniversalTime().ToString("o")
+        owner_marker = $RunId
+    }
+}
+
+try {
+    New-Item -ItemType Directory -Path $StateDir -Force | Out-Null
+
+    $backendListener = Get-PortListener 8000
+    $frontendListener = Get-PortListener 5173
+    $backendReady = $false
+    $frontendReady = $false
+    if ($backendListener) {
+        $backendReady = Test-BackendService
+        if (-not $backendReady) {
+            throw "Port 8000 is occupied by a service that did not identify itself as NeuroRoute AI (PID $($backendListener.OwningProcess)). Stop or reconfigure that service manually; no process was terminated."
+        }
+        Write-Host "NeuroRoute backend is already responding at $BackendUrl; not starting a duplicate."
+    }
+    if ($frontendListener) {
+        $frontendReady = Test-FrontendService
+        if (-not $frontendReady) {
+            throw "Port 5173 is occupied by a service that did not identify itself as the NeuroRoute frontend (PID $($frontendListener.OwningProcess)). Stop or reconfigure that service manually; no process was terminated."
+        }
+        Write-Host "NeuroRoute frontend is already responding at $FrontendUrl; not starting a duplicate."
+    }
+
+    $existingOwned = @()
+    if (Test-Path $StatePath -PathType Leaf) {
+        try {
+            $previousState = Get-Content -Path $StatePath -Raw | ConvertFrom-Json
+            if ($previousState -and [IO.Path]::GetFullPath($previousState.repo_root) -eq $RepoRoot) {
+                foreach ($entry in @($previousState.services)) {
+                    $proc = Get-Process -Id $entry.pid -ErrorAction SilentlyContinue
+                    if ($proc -and $proc.StartTime.ToUniversalTime().ToString("o") -eq $entry.started_utc) {
+                        if (($entry.role -eq "backend" -and $backendReady) -or ($entry.role -eq "frontend" -and $frontendReady)) {
+                            $existingOwned += $entry
+                        }
+                    }
+                }
+            }
+        } catch {
+            $existingOwned = @()
+        }
+    }
+
+    $runId = [Guid]::NewGuid().ToString("N")
+    $owned = @($existingOwned)
+    if (-not $backendReady) {
+        $backendCommand = "Set-Location -LiteralPath '$RepoRoot'; & '$Python' -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000"
+        $owned += Start-ManagedWindow "backend" $backendCommand $runId
+    }
+    if (-not $frontendReady) {
+        $frontendCommand = "Set-Location -LiteralPath '$FrontendDir'; & '$($NodeCommand.Source)' '$ViteCli' --host 127.0.0.1 --port 5173"
+        $owned += Start-ManagedWindow "frontend" $frontendCommand $runId
+    }
+
+    if ($owned.Count -gt 0) {
+        $state = [pscustomobject]@{
+            repo_root = $RepoRoot
+            run_id = $runId
+            services = @($owned)
+        }
+        $state | ConvertTo-Json -Depth 4 | Set-Content -Path $StatePath -Encoding UTF8
+    } elseif (Test-Path $StatePath -PathType Leaf) {
+        Remove-Item -LiteralPath $StatePath -Force
+    }
+
+    if (-not $backendReady) {
+        Wait-ForService "Backend ($BackendUrl)" { Test-BackendService }
+    }
+    if (-not $frontendReady) {
+        Wait-ForService "Frontend ($FrontendUrl)" { Test-FrontendService }
+    }
+
+    Write-Host ""
+    Write-Host "NeuroRoute development services:"
+    Write-Host "  Frontend:     $FrontendUrl/"
+    Write-Host "  Backend root: $BackendUrl/"
+    Write-Host "  Health:       $BackendUrl/api/v1/health"
+    Write-Host "  API docs:     $BackendUrl/docs"
+    if ($owned.Count -gt 0) {
+        Write-Host "Stop only services started by this launcher with: .\scripts\stop-dev.ps1"
+    }
+} catch {
+    Write-Error $_
+    exit 1
+}

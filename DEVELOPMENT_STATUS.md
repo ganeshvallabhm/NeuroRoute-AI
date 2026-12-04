@@ -1,6 +1,6 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-03 (Checkpoint 3 recovery and final verification)
+**Last Updated**: 2026-12-04 (Antigravity handover recovery, connectivity repair, and regression verification)
 **Current Phase**: Phase 5A — Benchmark Lab integration (**Checkpoints 1–3 complete; no live benchmark run performed**)
 
 ---
@@ -183,3 +183,22 @@ Checkpoint 2 was ready for frontend integration. This historical status is super
 3. If code changed after this verification, run focused benchmark checks followed by the backend, frontend, and build commands from `README.md`. These suites were already run once for the current recovered code.
 4. Confirm no NeuroRoute servers were left running on ports 8000 and 5173 before starting replacements. Do not stop unrelated project processes.
 5. Continue only with explicitly approved Phase 5B live benchmarking; no provider request is needed to resume the implementation work.
+
+### Antigravity Handover, Connectivity Repair, and Verification (2026-12-04)
+
+- **Handover Recovery**: Resumed on `feature/lovable-ui-integration` from commit `da8b3dab297c5e8a18faa97f29a3b3fd20cea254` and preserved the interrupted Copilot workspace additions/modifications (`.gitignore` `.neuroroute-dev/`, `README.md` launcher docs, `backend/app/core/config.py` `Phase 5A: Benchmark Lab and Adaptive Inference`, `backend/app/main.py` `/` and `/favicon.ico`, `backend/tests/test_health.py`, `frontend/index.html`, `frontend/public/favicon.svg`, `scripts/start-dev.ps1`, and `scripts/stop-dev.ps1`). Removed stale exited `.neuroroute-dev/launcher.json` state via `scripts/stop-dev.ps1`.
+- **Connectivity & Status Root Causes Fixed**:
+  - Sidebar footer in `frontend/src/App.tsx` previously hardcoded `"Live backend connected"` and a green status dot without calling `/api/v1/health`; added real periodic/on-mount `/api/v1/health` probing and honest `checking` / `connected` / `degraded` / `unreachable` states (`status-indicator--muted`, `--preview`, `--error`), plus synced live status badge in `InferencePage`.
+  - `OverviewPage` previously left the `Backend` tile stuck on `"Checking"` (with green accent) when `/api/v1/health` failed, conflated failed requests with `"No execution activity"`, lacked a manual retry control, and did not guard aborted effects before setting partial results. Added per-source failure tracking, `Offline` / `DEGRADED` tile states, `"Execution activity unavailable"` vs `"No execution activity"` separation, abort guards, and a `Refresh` button.
+  - `frontend/src/lib/api.ts` now handles cross-realm `AbortError` objects and optional `database_ready`/`registered_components` health fields; `frontend/vite.config.ts` sets `envDir: ".."` so Vite loads `VITE_*` variables from root `.env`; `backend/app/schemas/phase1.py` exposes `cost_coverage` and `usage_missing_count` already produced by `TelemetryService.get_summary()`.
+  - `scripts/start-dev.ps1` now starts `uvicorn` from `$RepoRoot` with `--app-dir backend` (matching `README.md` and `docs/BENCHMARK_RUN_GUIDE.md` so relative `./neuroroute.db` and `./neuroroute_benchmarks.db` stay consistent), verifies `$health.status -eq "ok"`, and preserves existing live tracked services in `.neuroroute-dev/launcher.json`; `scripts/stop-dev.ps1` checks `Get-Process` before `Get-CimInstance` so exited PIDs clean up without WMI calls.
+- **Automated Regression Results**:
+  - Backend Pytest (`cd backend; .\.venv\Scripts\python.exe -m pytest -v`): `78 passed, 1 warning in 17.13s` (mocked transports and isolated test databases; existing Starlette `TestClient`/httpx deprecation warning).
+  - Frontend TypeScript (`npm --prefix frontend run typecheck`): passed (`tsc -b`).
+  - Frontend Vitest (`npm --prefix frontend test`): `1 test file passed, 10 passed` in `10.51s`.
+  - Frontend Production Build (`npm --prefix frontend run build`): passed (`2237 modules transformed`, built in `8.61s`).
+- **Live Local API, Calculator & Benchmark Dry-Run Checks**:
+  - Verified live responses (`200`) and `http://127.0.0.1:5173` CORS headers on `/`, `/api/v1/health` (`status: "ok"`, `configured_slots: 4/4`, `database_ready: true`, `registered_components: 9`), `/api/v1/telemetry/summary`, `/api/v1/models/status`, `/api/v1/routing/policy`, `/api/v1/telemetry/runs`, `/api/v1/components`, `/api/v1/benchmarks/datasets`, `/docs`, and frontend `/` + `/favicon.svg`.
+  - Executed deterministic calculator (`POST /api/v1/infer` with `"Calculate 247 * 36."`): returned `final_answer: "8892"`, `model_calls: 0`, `execution_status: "completed"`, `answer_assurance: "verified"`, workflow node `["tool.calculator"]`.
+  - Verified provider-free smoke dry-run (`POST /api/v1/benchmarks/dry-run`, `suite: "smoke"`, `max_model_calls: 23`): `6` cases, `18` execution pairs, `16` estimated logical calls (`fixed_lightweight`: 5 with `smoke-vision` unsupported; `fixed_advanced`: 5 with `smoke-vision` unsupported; `adaptive`: 6 with 0 unsupported), `no_provider_requests_made: true`. No live Gemini benchmarks or external LLM probes were executed.
+- **Browser Visual Verification Status**: Blocked/unavailable in this session because Chrome remote debugging (`DevToolsActivePort` at `C:\Users\GANESH VALLABH M\AppData\Local\Google\Chrome\User Data\DevToolsActivePort`) was not active. HTTP `200` checks and Vitest `jsdom` tests are not reported as live visual browser verification.
