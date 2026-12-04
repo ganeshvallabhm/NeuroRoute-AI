@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-04 (Phase 6A inference efficiency optimization & release preparation)
-**Current Phase**: Phase 6A — Inference Optimization & Release Prepared (**`86` backend tests, `12` frontend tests, `tsc -b` & Vite build passing; Phase 5C baseline `32b82d7fabd04adbbc803002f2e019f2` and outage session `ecffcc370ae1447fbec3fceb7509cb4f` preserved; post-optimization live evaluation not yet run**)
+**Last Updated**: 2026-12-04 (Phase 6B controlled live evaluation, release QA & documentation complete)
+**Current Phase**: Phase 6B — Final Live Evaluation, Release QA & Handover (**Source frozen at `831b5b6429a84ee2fc51127edbc5f007757871ae`; session `1de6d747bddd4482a362acfa71afa0dd` persisted `17/60` pairs before safe `quota_exhausted` HTTP `429` stop; Phase 5B `ecffcc370ae1447fbec3fceb7509cb4f` and Phase 5C `32b82d7fabd04adbbc803002f2e019f2` preserved; manual Chrome visual QA pending**)
 
 ---
 
@@ -313,4 +313,60 @@ Inspection of `neuroroute_benchmarks.db` (`inference_runs`, `component_execution
 - **Live Local Calculator & Provider-Free Dry-Run Matrix** (updated backend `127.0.0.1:8000`, frontend `127.0.0.1:5173`):
   - `"Calculate 247 * 36."` -> `8892`, `model_calls=0`, `assurance=verified`; `"Calculate the exact value of 19 * 43."` -> `817`, `model_calls=0`, `assurance=verified`.
   - Dry runs (`no_provider_requests_made=true`): `smoke` -> `16` (`balanced`), `15` (`speed`), `15` (`cost_efficiency`), `19` (`reliability`); `full` -> `54` (`balanced`), `51` (`speed`), `51` (`cost_efficiency`), `64` (`reliability`).
-- **Pending Release Validation**: No post-optimization live Gemini benchmark was run in Phase 6A (only historical `32b82d7fabd04adbbc803002f2e019f2` and `ecffcc370ae1447fbec3fceb7509cb4f` exist, preserved unmodified). Live browser visual QA (`DevToolsActivePort` inactive) and one subsequent live evaluation of held-out cases remain pending user authorization.
+- **Pending Release Validation**: Addressed in Phase 6B below (partial full evaluation terminated cleanly at `17/60` on Gemini HTTP `429`; manual Chrome visual QA remains pending).
+
+---
+
+## Phase 6B — Final Live Evaluation, Release QA & Submission Evidence (2026-12-04)
+
+**Feature Freeze**: Zero application source code files were modified after commit `831b5b6429a84ee2fc51127edbc5f007757871ae`. Only benchmark evidence reports/exports, `README.md`, and `DEVELOPMENT_STATUS.md` were added or updated.
+
+### 1. Preflight & Frozen Protocol Verification
+
+- **Git & Server State**: Verified branch `feature/lovable-ui-integration` at `831b5b6429a84ee2fc51127edbc5f007757871ae` (`origin = https://github.com/ganeshvallabhm/NeuroRoute-AI.git`); backend `http://127.0.0.1:8000/api/v1/health` returned `200` (`status: "ok"`, `version: "0.3.0"`, `database_ready: true`, `configured_slots: 4/4`, `registered_components: 9`); frontend `http://127.0.0.1:5173/` returned `200`.
+- **Connectivity & Single-Probe Checks** (distinct underlying Gemini models only, no duplicate probes, no credential exposure):
+  - DNS resolved `generativelanguage.googleapis.com` (`16` addresses, first `172.217.112.4`); bounded HTTPS HEAD returned `404`.
+  - `lightweight` (`gemini/gemini-3.5-flash-lite`, also backing `vision`): `status=connected`, `latency=1,309.81 ms`, `preview='OK'`, `6` total tokens (`5` in / `1` out).
+  - `advanced` (`gemini/gemini-3-flash-preview`, also backing `verifier`): `status=connected`, `latency=10,785.43 ms`, `preview='OK.'`, `36` total tokens (`5` in / `2` out / `29` thinking).
+- **Dataset & Routing Isolation Integrity**:
+  - `neuroroute-evaluation` (`full`, `v1.0.0`, `20` cases) SHA-256: `0b3ae9b8af89bcf2c18618366fee283ce5bf93b4f42d942ff0c6e4d953fcd6ea`.
+  - `neuroroute-smoke` (`smoke`, `v1.0.0`, `6` cases) SHA-256: `e303fc6c1fc28949caa1cc79e56e931e964610913e2cd92786eb2871081c319b`.
+  - Routing feedback tables confirmed empty (`inference_feedback=0`, `routing_feedback_stats=0` in both `neuroroute.db` and `backend/neuroroute.db`).
+  - Deterministic arithmetic preflight check (`"Calculate 247 * 36."`): `8892`, `model_calls=0`, `assurance=verified`.
+
+### 2. Controlled Live Full Benchmark Session (`1de6d747bddd4482a362acfa71afa0dd`)
+
+- **Zero-Call Dry Run (`full`, `v1.0.0`, `balanced`)**: `estimated_model_calls=54` (`fixed_lightweight=18`, `fixed_advanced=18`, `adaptive=18`; `unsupported_cases=["vision-001","vision-002"]` on fixed baselines), `execution_pairs=60`, `no_provider_requests_made=true`.
+- **Live Run Summary**:
+  - **Session ID**: `1de6d747bddd4482a362acfa71afa0dd` (`max_model_calls=72`, `max_execution_seconds=1800`, `case_timeout_seconds=90`, `max_provider_attempts=2`, `pacing_seconds=2`).
+  - **Timestamps (UTC)**: Started `2026-12-04T12:25:25.617131`, Terminated `2026-12-04T12:27:30.704379` (`125,085.38 ms`).
+  - **Outcome**: Persisted **`17/60` pairs** (`arith-001..005` across all `3` pipelines, plus `fact-001` `fixed_lightweight` pass and `fact-001` `fixed_advanced` HTTP `429`), then stopped safely with status **`quota_exhausted`** (`rate_limited`, `http_attempts: 1`, `latency_ms: 516.19 ms`, zero retries). Not restarted.
+  - **Cohort A (`17/60` Partial)**:
+    - `fixed_lightweight` (`N=6`): `6/6` (`100.0%`), median `4,367.73 ms` (`4,367.725 ms`), P95 `7,183.06 ms`, `6` calls, `369` tokens (`202` in / `167` out).
+    - `fixed_advanced` (`N=6`): `5/6` (`83.3%`), completed median `10,154.88 ms`, P95 `19,917.14 ms` (`5/6` completed; `fact-001` failed `429` in `516.19 ms`), `6` calls, `total_tokens: null` (`5/6` reported: `172` in / `16` out / `865` thinking, `unknown_token_cases=1`).
+    - `adaptive` (`N=5`): `5/5` (`100.0%`), median `3,310.51 ms`, P95 `6,812.49 ms`, `3` calls, `80` total tokens (`37` in / `43` out, `zero_call_token_cases=2`, `unknown_token_cases=0`), `0` escalations.
+  - **Cohort B Matched Common Workload (`N=5`: `arith-001..005`, `15` pairs)**:
+    - Accuracy: `5/5` (`100.0%`) across all three pipelines.
+    - `fixed_lightweight`: `4,496.36 ms` median, `7,183.06 ms` P95, `5` calls, `337` tokens (`172` in / `165` out).
+    - `fixed_advanced`: `10,154.88 ms` median, `19,917.14 ms` P95, `5` calls, `1,053` tokens (`172` in / `16` out / `865` thinking).
+    - `adaptive`: **`3,310.51 ms`** median (`-26.4%` vs lightweight, `-67.4%` vs advanced), `6,812.49 ms` P95, **`3` calls** (`-40.0%`), **`80` tokens** (`-76.3%` vs lightweight, `-92.4%` vs advanced; `arith-001` in `25.87 ms`/`0` calls, `arith-002` in `11.11 ms`/`0` calls, `arith-003..005` worded phrases routed to `model.lightweight`), `0` escalations.
+  - **Cohort C Untested Subset Reached (`N=4`: `arith-002..005`, `12` pairs; remaining `9` unseen text cases & Cohort D `vision-002` not reached)**:
+    - All `4/4` (`100.0%`); `adaptive` `3` calls, `80` tokens (`-64.1%` vs `223` lightweight, `-87.5%` vs `641` advanced), `3,812.54 ms` median vs `3,693.72 ms` lightweight and `10,795.76 ms` advanced.
+  - **Strict Paired Before/After (`arith-001` vs Phase 5C `smoke-arithmetic` `"Calculate 247 * 36."`)**:
+    - `adaptive`: `1/1` (`8892`) both runs (`27.72 ms`, `0` calls before vs `25.87 ms`, `0` calls, explicit `0` tokens after).
+    - `fixed_lightweight`: `1/1` both (`2,723.54 ms`, `47` tokens before vs `4,496.36 ms`, `114` tokens after).
+    - `fixed_advanced`: `1/1` both (`10,875.62 ms`, `412` tokens before vs `7,086.79 ms`, `412` tokens after).
+  - **Cost Coverage**: `0.0` (`cost_status=unknown`/`not_applicable`) across all pipelines under `NEUROROUTE_BILLING_MODE=free_tier` with empty pricing config.
+- **Sanitized Evidence & Documentation**:
+  - Created [`docs/benchmark_evidence/1de6d747bddd4482a362acfa71afa0dd/BENCHMARK_REPORT.md`](./docs/benchmark_evidence/1de6d747bddd4482a362acfa71afa0dd/BENCHMARK_REPORT.md), [`benchmark-1de6d747bddd4482a362acfa71afa0dd.json`](./docs/benchmark_evidence/1de6d747bddd4482a362acfa71afa0dd/benchmark-1de6d747bddd4482a362acfa71afa0dd.json) (`21,365` bytes), and [`benchmark-1de6d747bddd4482a362acfa71afa0dd.csv`](./docs/benchmark_evidence/1de6d747bddd4482a362acfa71afa0dd/benchmark-1de6d747bddd4482a362acfa71afa0dd.csv) (`3,780` bytes) with `17/17` CSV/JSON parity and `0` credential leaks.
+  - Preserved [`ecffcc370ae1447fbec3fceb7509cb4f`](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/BENCHMARK_REPORT.md) and [`32b82d7fabd04adbbc803002f2e019f2`](./docs/benchmark_evidence/32b82d7fabd04adbbc803002f2e019f2/BENCHMARK_REPORT.md) untouched.
+  - Updated `README.md` and `DEVELOPMENT_STATUS.md`.
+
+### 3. Application API QA & Known Remaining Verification
+
+- **HTTP / API Verification (`200` OK across all checked endpoints)**:
+  - Frontend shell `GET /`, `/favicon.svg`; Backend `GET /api/v1/health`, `/telemetry/summary`, `/telemetry/runs`, `/models/status`, `/components`, `/documents`, `/routing/policy`, `/benchmarks/datasets`, `/benchmarks/sessions` (`3` sessions), `/benchmarks/sessions/1de6d747bddd4482a362acfa71afa0dd/results`, `/export.json`, `/export.csv`; `POST /api/v1/infer` (`"Calculate 247 * 36."` -> `8892`, `model_calls=0`, `assurance=verified`) and `GET /infer/.../workflow` (`["tool.calculator"]`).
+- **Browser Visual QA Block**:
+  - Headless Chrome DevTools verification could not execute because Chrome `DevToolsActivePort` (`...\Google\Chrome\User Data\DevToolsActivePort`) was unavailable (`ENOENT`). Manual browser walkthrough across all `7` routes (`/`, `/playground`, `/workflow`, `/models`, `/benchmarks`, `/history`, `/architecture`) and responsive desktop/mobile widths should be completed manually before merging `feature/lovable-ui-integration` into `main`.
+- **Remaining Next Steps**:
+  - After Gemini free-tier quota resets (or with billing/separate keys), optionally re-run `neuroroute-evaluation` (`full`) to obtain live post-optimization metrics on the `43` unreached pairs (`fact-001` adaptive + `14` unreached cases: `fact-002..004`, `doc-001..004`, `comp-001..003`, `json-001..002`, `vision-001..002`).

@@ -1,0 +1,18 @@
+session_id,dataset_id,dataset_version,suite,case_id,pipeline,category,status,passed,model_provider,model_id,logical_model_calls,http_attempts,latency_ms,input_tokens,output_tokens,thinking_tokens,total_tokens,provider_total_tokens,escalations,cost_status,actual_billed_cost_usd,estimated_equivalent_cost_usd,error_category,error_message
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-001,fixed_lightweight,arithmetic,completed,True,gemini,gemini-3.5-flash-lite,1,1,4496.36,33,81,,114,114,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-001,fixed_advanced,arithmetic,completed,True,gemini,gemini-3-flash-preview,1,1,7086.79,33,4,375,412,412,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-001,adaptive,arithmetic,completed,True,,,0,0,25.87,0,0,0,0,0,0,not_applicable,0.0,0.0,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-002,fixed_lightweight,arithmetic,completed,True,gemini,gemini-3.5-flash-lite,1,1,6014.28,36,58,,94,94,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-002,fixed_advanced,arithmetic,completed,True,gemini,gemini-3-flash-preview,1,1,4617.42,36,3,144,183,183,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-002,adaptive,arithmetic,completed,True,,,0,0,11.11,0,0,0,0,0,0,not_applicable,0.0,0.0,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-003,fixed_lightweight,arithmetic,completed,True,gemini,gemini-3.5-flash-lite,1,1,7183.06,33,2,,35,35,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-003,fixed_advanced,arithmetic,completed,True,gemini,gemini-3-flash-preview,1,1,19917.14,33,2,108,143,143,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-003,adaptive,arithmetic,completed,True,gemini,gemini-3.5-flash-lite,1,1,6812.49,11,13,,24,24,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-004,fixed_lightweight,arithmetic,completed,True,gemini,gemini-3.5-flash-lite,1,1,1221.32,36,5,,41,41,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-004,fixed_advanced,arithmetic,completed,True,gemini,gemini-3-flash-preview,1,1,11436.64,36,5,88,129,129,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-004,adaptive,arithmetic,completed,True,gemini,gemini-3.5-flash-lite,1,1,3310.51,14,18,,32,32,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-005,fixed_lightweight,arithmetic,completed,True,gemini,gemini-3.5-flash-lite,1,1,1373.16,34,19,,53,53,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-005,fixed_advanced,arithmetic,completed,True,gemini,gemini-3-flash-preview,1,1,10154.88,34,2,150,186,186,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,arith-005,adaptive,arithmetic,completed,True,gemini,gemini-3.5-flash-lite,1,1,4314.57,12,12,,24,24,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,fact-001,fixed_lightweight,factual,completed,True,gemini,gemini-3.5-flash-lite,1,1,4239.09,30,2,,32,32,0,unknown,0.0,,,
+1de6d747bddd4482a362acfa71afa0dd,neuroroute-evaluation,1.0.0,full,fact-001,fixed_advanced,factual,failed,False,gemini,gemini-3-flash-preview,1,1,516.19,,,,,,0,unknown,,,rate_limited,"Provider returned HTTP 429 ({ ""error"": { ""code"": 429, ""message"": ""You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current )"
