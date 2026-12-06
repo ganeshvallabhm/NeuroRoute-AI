@@ -405,3 +405,33 @@ def test_p11_v2_bounded_runner_caps_calls_and_aborts_on_429(tmp_path) -> None:
     assert cap_res["halted_reason"] == "hard_max_external_calls_reached"
     assert cap_res["used_external_calls"] <= 3
     assert call_count <= 3
+
+
+def test_p11_phase11_evidence_bundle_reads_persisted_files_and_handles_missing(tmp_path) -> None:
+    from app.benchmark.v2_runner import load_phase11_evidence_bundle
+
+    # Missing files return honest "unavailable" without fabricating numbers
+    missing = load_phase11_evidence_bundle(
+        submission_dir=tmp_path / "does_not_exist",
+        v2_evidence_path=tmp_path / "no_v2.json",
+    )
+    assert missing.offline_arithmetic.status == "unavailable"
+    assert missing.failure_recovery.status == "unavailable"
+    assert missing.feedback_optimizer.status == "unavailable"
+    assert missing.v2_live_evidence.status == "not_run_yet"
+    assert missing.v2_live_evidence.live_evaluation_pending is True
+
+    # Real persisted workspace artifacts load cleanly via API with 0 external calls
+    settings = _offline_settings()
+    settings.neuroroute_benchmark_database_url = f"sqlite:///{tmp_path / 'p11_ev.db'}"
+    app = create_app(settings=settings, transport=httpx.MockTransport(lambda _r: httpx.Response(500)))
+    ev = TestClient(app).get("/api/v1/benchmarks/phase11-evidence").json()
+    assert ev["offline_arithmetic"]["status"] == "available"
+    assert ev["offline_arithmetic"]["external_api_calls_made"] == 0
+    assert ev["offline_arithmetic"]["upgraded_phase_11"]["deterministic_offload_rate"] == 1.0
+    assert ev["failure_recovery"]["status"] == "available"
+    assert ev["failure_recovery"]["upgraded_phase_11"]["recoverable_recovery_success_rate"] == 1.0
+    assert len(ev["failure_recovery"]["scenario_deltas"]) == 12
+    assert ev["feedback_optimizer"]["status"] == "available"
+    assert ev["feedback_optimizer"]["production_db_check"]["production_db_unchanged"] is True
+    assert ev["v2_live_evidence"]["live_evaluation_pending"] is True

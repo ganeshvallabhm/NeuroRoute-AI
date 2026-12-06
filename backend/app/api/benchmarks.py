@@ -30,12 +30,14 @@ from app.benchmark.v2 import (
     load_v2_dataset,
 )
 from app.benchmark.v2_runner import (
+    Phase11EvidenceBundle,
     UpgradedEvidenceStatusResponse,
     UpgradedLiveExecutionPlansResponse,
     UpgradedRunRequest,
     UpgradedRunResponse,
     build_v2_live_execution_plans,
     load_latest_v2_evidence,
+    load_phase11_evidence_bundle,
     run_v2_bounded_benchmark,
 )
 from collections import Counter
@@ -235,6 +237,12 @@ async def get_v2_live_execution_plans(
 async def get_v2_latest_evidence() -> UpgradedEvidenceStatusResponse:
     """Return the latest persisted V2 evidence artifact or honest pending state."""
     return load_latest_v2_evidence()
+
+
+@router.get("/phase11-evidence", response_model=Phase11EvidenceBundle)
+async def get_phase11_evidence() -> Phase11EvidenceBundle:
+    """Return persisted offline, fault-injection, and simulated optimizer evidence cleanly."""
+    return load_phase11_evidence_bundle()
 
 
 @router.post("/v2/run", response_model=UpgradedRunResponse)

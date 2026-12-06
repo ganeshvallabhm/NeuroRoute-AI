@@ -10,6 +10,134 @@ afterEach(() => {
 function mockBaseFetch() {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input);
+    if (url.endsWith("/api/v1/benchmarks/v2/dataset")) {
+      return new Response(JSON.stringify({
+        dataset_id: "neuroroute-upgraded-v2",
+        version: "2.0.0",
+        suite: "upgraded_v2",
+        case_count: 22,
+        category_counts: {
+          deterministic_symbolic_math: 2,
+          deterministic_nl_arithmetic: 2,
+          simple_factual_qa: 2,
+          document_grounded_qa: 2,
+          missing_evidence_abstention: 2,
+          compound_multitool_reasoning: 2,
+          strict_json_output: 2,
+          truncation_recovery_budget: 2,
+          vision_image_analysis: 2,
+          error_budget_exhaustion: 2,
+          ambiguous_prompt_rejection: 2,
+        },
+        evaluation_mode_counts: {
+          deterministic_offline: 6,
+          mocked_fault_injection: 2,
+          live_or_mocked: 14,
+        },
+        category_evaluation_modes: {},
+        preserves_v1_suites: true,
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.endsWith("/api/v1/benchmarks/v2/live-plans")) {
+      return new Response(JSON.stringify({
+        dataset_id: "neuroroute-upgraded-v2",
+        version: "2.0.0",
+        zero_live_calls_made: true,
+        requires_explicit_owner_approval: true,
+        exclusion_reason: "Truncation cases require fault injection.",
+        plans: [
+          {
+            plan_id: "plan_a_minimal_smoke",
+            title: "Plan A — Minimal Adaptive Smoke (<= 10 attempts)",
+            recommended: true,
+            hard_max_external_attempts: 10,
+            estimated_external_attempts: 8,
+            optimization_preference: "balanced",
+            pipelines: ["adaptive"],
+            deterministic_offline_cases: ["v2-sym-001"],
+            live_case_ids: ["v2-fact-001"],
+            excluded_fault_injection_cases: ["v2-trunc-001", "v2-trunc-002"],
+            unsupported_cases: [],
+            stop_on_429: true,
+            cooldown_seconds: 1.5,
+            rationale: "Minimal 10-attempt budget cap.",
+          },
+        ],
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
+    if (url.endsWith("/api/v1/benchmarks/phase11-evidence")) {
+      return new Response(JSON.stringify({
+        offline_arithmetic: {
+          status: "available",
+          evidence_type: "LIVE OFFLINE DETERMINISTIC EXECUTION",
+          external_api_calls_made: 0,
+          case_count: 48,
+          additional_cases_offloaded_at_zero_model_calls: 27,
+          baseline_v1_1_0: {
+            deterministic_offload_rate: 0.1562,
+            supported_arithmetic_accuracy: 0.1562,
+            overall_routing_classification_accuracy: 0.4375,
+            median_executed_local_latency_ms: 2.05,
+          },
+          upgraded_phase_11: {
+            deterministic_offload_rate: 1.0,
+            supported_arithmetic_accuracy: 1.0,
+            overall_routing_classification_accuracy: 1.0,
+            median_executed_local_latency_ms: 1.355,
+          },
+        },
+        failure_recovery: {
+          status: "available",
+          evidence_type: "CONTROLLED FAULT-INJECTION EVALUATION",
+          external_api_calls_made: 0,
+          scenario_count: 12,
+          baseline_v1_1_0: {
+            recoverable_recovery_success_rate: 0.8,
+            terminal_zero_escalation_halt_rate: 0.8333,
+          },
+          upgraded_phase_11: {
+            recoverable_recovery_success_rate: 1.0,
+            terminal_zero_escalation_halt_rate: 1.0,
+          },
+          scenario_deltas: [
+            {
+              scenario_id: "fr-01",
+              name: "MAX_TOKENS followed by recovery",
+              expected_failure_category: "truncated_response",
+              baseline_status: "failed",
+              upgraded_status: "completed",
+              baseline_escalations: 2,
+              upgraded_escalations: 1,
+              upgraded_reused_tool_outputs: [],
+              unique_provider_configs_upgraded: true,
+              budget_compliance: true,
+              incomplete_never_verified: true,
+            },
+          ],
+        },
+        feedback_optimizer: {
+          status: "available",
+          evidence_type: "SIMULATED IN-MEMORY SQLITE EVALUATION",
+          is_simulated: true,
+          external_api_calls_made: 0,
+          production_db_check: {
+            inference_feedback_before: 0,
+            inference_feedback_after: 0,
+            production_db_unchanged: true,
+          },
+          current_thresholds: { min_sample_threshold: 5, switch_margin: 0.08, correctness_floor: 0.55 },
+          scenarios: [],
+          sensitivity_sweep: [],
+          threshold_assessment: "Recommended floor adjustment to 0.70–0.75 at >=20 samples.",
+        },
+        v2_live_evidence: {
+          status: "not_run_yet",
+          live_evaluation_pending: true,
+          message: "No persisted live V2 benchmark run exists yet.",
+          evidence: null,
+        },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
     if (url.endsWith("/api/v1/benchmarks/datasets")) {
       return new Response(JSON.stringify([
         {
@@ -1322,5 +1450,118 @@ describe("NeuroRoute premium frontend", () => {
     expect(
       fetch.mock.calls.some(([url]) => String(url).includes("/api/v1/infer") || String(url).includes("test-connectivity")),
     ).toBe(false);
+  });
+
+  it("displays Phase 11 evidence charts, V2 dry-run selector, and runs 0-call deterministic V2 subset cleanly", async () => {
+    const fetch = mockBaseFetch();
+    const baseImpl = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/v1/benchmarks/v2/dry-run")) {
+        return new Response(
+          JSON.stringify({
+            dataset_id: "neuroroute-upgraded-v2",
+            version: "2.0.0",
+            suite: "upgraded_v2",
+            case_count: 22,
+            execution_pairs: 66,
+            optimization_preference: "balanced",
+            estimated_total_model_calls: 49,
+            estimated_adaptive_calls_saved_vs_fixed_advanced: 1,
+            estimated_text_subset_calls_saved_vs_fixed_advanced: 3,
+            pipelines: [
+              {
+                pipeline: "fixed_advanced",
+                estimated_model_calls: 18,
+                deterministic_zero_call_cases: 2,
+                unsupported_cases: ["v2-vis-001", "v2-vis-002"],
+                model_provider: "gemini",
+                model_id: "gemini-3-flash-preview",
+                model_configured: true,
+              },
+              {
+                pipeline: "adaptive",
+                estimated_model_calls: 15,
+                deterministic_zero_call_cases: 6,
+                unsupported_cases: [],
+                model_provider: null,
+                model_id: null,
+                model_configured: null,
+              },
+            ],
+            no_provider_requests_made: true,
+            methodology_note: "Zero external requests during dry-run.",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/api/v1/benchmarks/v2/run")) {
+        return new Response(
+          JSON.stringify({
+            run_id: "v2run-det001",
+            created_at: "2026-12-06T22:00:00Z",
+            dataset_id: "neuroroute-upgraded-v2",
+            version: "2.0.0",
+            execution_mode: "deterministic_only",
+            plan_id: "deterministic_subset",
+            status: "completed",
+            halted_reason: null,
+            optimization_preference: "balanced",
+            hard_max_external_calls: 0,
+            used_external_calls: 0,
+            used_http_attempts: 0,
+            elapsed_seconds: 0.02,
+            total_pairs_planned: 6,
+            total_pairs_executed: 6,
+            production_db_mutated: false,
+            historical_v1_sessions_preserved: true,
+            cohorts: [],
+            pipeline_metrics: {
+              adaptive: {
+                pipeline: "adaptive",
+                case_count: 6,
+                overall_pass_rate: 1.0,
+                category_accuracy: {},
+                model_calls: 0,
+                model_calls_saved_vs_advanced: null,
+                deterministic_offload_rate: 1.0,
+                false_offload_rate: 0.0,
+                false_negative_offload_rate: 0.0,
+                truncation_occurrence_rate: 0.0,
+                truncation_recovery_success_rate: null,
+                mean_latency_ms: 1.2,
+                median_latency_ms: 1.1,
+                p95_latency_ms: 1.5,
+                total_tokens: 0,
+                cost_coverage: null,
+                unsupported_count: 0,
+                outage_count: 0,
+                evaluation_mode_breakdown: {},
+              },
+            },
+            observations: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return baseImpl(input, init);
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Benchmark Lab" }));
+
+    expect(await screen.findByText(/LIVE OFFLINE · 0 API CALLS/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/MOCKED FAULT-INJECTION/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/100% isolated/i)).toBeInTheDocument();
+    expect(screen.getByText(/Plan A — Minimal Adaptive Smoke/i)).toBeInTheDocument();
+
+    const datasetSelect = screen.getByLabelText("Evaluation dataset");
+    fireEvent.change(datasetSelect, { target: { value: "upgraded_v2" } });
+    fireEvent.click(screen.getByRole("button", { name: /Run dry run/i }));
+    expect(await screen.findByText(/Estimated total V2 calls/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Run deterministic V2 subset/i }));
+    expect(await screen.findByText(/Deterministic V2 run v2run-det001/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/0 external API calls/i).length).toBeGreaterThanOrEqual(2);
   });
 });

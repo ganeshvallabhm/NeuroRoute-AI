@@ -49,6 +49,7 @@ UpgradedPlanId = Literal[
 
 _V2_ROOT = Path(__file__).resolve().parents[2] / "benchmarks" / "v2"
 DEFAULT_V2_EVIDENCE_PATH = _V2_ROOT / "results" / "latest_v2_evidence.json"
+DEFAULT_SUBMISSION_DIR = Path(__file__).resolve().parents[3] / "SUBMISSION_PREPARATION"
 
 _PLAN_A_LIVE_CASE_IDS = (
     "v2-fact-001",
@@ -812,4 +813,197 @@ def load_latest_v2_evidence(
         live_evaluation_pending=evidence.execution_mode != "live_approved",
         message=f"Loaded persisted V2 evidence ({evidence.execution_mode}, status={evidence.status}).",
         evidence=evidence,
+    )
+
+
+class Phase11OfflineSummary(BaseModel):
+    """Read-only summary of the 48-case offline NL/symbolic arithmetic artifact."""
+
+    status: Literal["available", "unavailable"]
+    evidence_type: str | None = None
+    external_api_calls_made: int | None = None
+    case_count: int | None = None
+    additional_cases_offloaded_at_zero_model_calls: int | None = None
+    baseline_v1_1_0: dict[str, Any] | None = None
+    upgraded_phase_11: dict[str, Any] | None = None
+
+
+class Phase11FailureScenarioDelta(BaseModel):
+    """Per-scenario comparison between frozen v1.1.0 and Phase 11 recovery."""
+
+    scenario_id: str
+    name: str
+    expected_failure_category: str
+    baseline_status: str | None = None
+    upgraded_status: str | None = None
+    baseline_escalations: int | None = None
+    upgraded_escalations: int | None = None
+    upgraded_reused_tool_outputs: list[str] = Field(default_factory=list)
+    unique_provider_configs_upgraded: bool | None = None
+    budget_compliance: bool | None = None
+    incomplete_never_verified: bool | None = None
+
+
+class Phase11FailureRecoverySummary(BaseModel):
+    """Read-only summary of the 12-scenario controlled fault-injection artifact."""
+
+    status: Literal["available", "unavailable"]
+    evidence_type: str | None = None
+    external_api_calls_made: int | None = None
+    scenario_count: int | None = None
+    baseline_v1_1_0: dict[str, Any] | None = None
+    upgraded_phase_11: dict[str, Any] | None = None
+    scenario_deltas: list[Phase11FailureScenarioDelta] = Field(default_factory=list)
+
+
+class Phase11FeedbackSummary(BaseModel):
+    """Read-only summary of simulated optimizer lifecycle & threshold sensitivity."""
+
+    status: Literal["available", "unavailable"]
+    evidence_type: str | None = None
+    is_simulated: bool = True
+    external_api_calls_made: int | None = None
+    production_db_check: dict[str, Any] | None = None
+    current_thresholds: dict[str, Any] | None = None
+    scenarios: list[dict[str, Any]] = Field(default_factory=list)
+    sensitivity_sweep: list[dict[str, Any]] = Field(default_factory=list)
+    threshold_assessment: str | None = None
+
+
+class Phase11EvidenceBundle(BaseModel):
+    """Strict provenance-separated bundle of Phase 11 evidence artifacts."""
+
+    offline_arithmetic: Phase11OfflineSummary
+    failure_recovery: Phase11FailureRecoverySummary
+    feedback_optimizer: Phase11FeedbackSummary
+    v2_live_evidence: UpgradedEvidenceStatusResponse
+
+
+def _read_json_if_present(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+        return parsed if isinstance(parsed, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def load_phase11_evidence_bundle(
+    *,
+    submission_dir: Path | None = None,
+    v2_evidence_path: Path | None = None,
+) -> Phase11EvidenceBundle:
+    """Load persisted Phase 11 evaluation JSONs honestly without fabricating missing values."""
+    root = submission_dir or DEFAULT_SUBMISSION_DIR
+
+    offline_raw = _read_json_if_present(root / "OFFLINE_EVALUATION_RESULTS.json")
+    if offline_raw is None:
+        offline = Phase11OfflineSummary(status="unavailable")
+    else:
+        delta = offline_raw.get("comparative_delta") or {}
+        offline = Phase11OfflineSummary(
+            status="available",
+            evidence_type=offline_raw.get("evidence_type"),
+            external_api_calls_made=offline_raw.get("external_api_calls_made"),
+            case_count=offline_raw.get("case_count"),
+            additional_cases_offloaded_at_zero_model_calls=delta.get(
+                "additional_cases_offloaded_at_zero_model_calls"
+            ),
+            baseline_v1_1_0=offline_raw.get("baseline_v1_1_0"),
+            upgraded_phase_11=offline_raw.get("upgraded_phase_11"),
+        )
+
+    fr_raw = _read_json_if_present(root / "FAILURE_RECOVERY_RESULTS.json")
+    if fr_raw is None:
+        failure = Phase11FailureRecoverySummary(status="unavailable")
+    else:
+        base_by_id = {
+            row["scenario_id"]: row
+            for row in fr_raw.get("baseline_scenarios") or []
+            if isinstance(row, dict) and "scenario_id" in row
+        }
+        up_rows = [
+            row for row in fr_raw.get("upgraded_scenarios") or [] if isinstance(row, dict)
+        ]
+        deltas = []
+        for up in up_rows:
+            sid = str(up.get("scenario_id", ""))
+            base = base_by_id.get(sid, {})
+            deltas.append(
+                Phase11FailureScenarioDelta(
+                    scenario_id=sid,
+                    name=str(up.get("name", sid)),
+                    expected_failure_category=str(up.get("expected_failure_category", "")),
+                    baseline_status=base.get("final_execution_status"),
+                    upgraded_status=up.get("final_execution_status"),
+                    baseline_escalations=base.get("used_escalations"),
+                    upgraded_escalations=up.get("used_escalations"),
+                    upgraded_reused_tool_outputs=list(up.get("reused_tool_outputs") or []),
+                    unique_provider_configs_upgraded=up.get("unique_provider_configs"),
+                    budget_compliance=up.get("budget_compliance"),
+                    incomplete_never_verified=up.get("incomplete_never_verified"),
+                )
+            )
+        failure = Phase11FailureRecoverySummary(
+            status="available",
+            evidence_type=fr_raw.get("evidence_type"),
+            external_api_calls_made=fr_raw.get("external_api_calls_made"),
+            scenario_count=fr_raw.get("scenario_count"),
+            baseline_v1_1_0=fr_raw.get("baseline_v1_1_0"),
+            upgraded_phase_11=fr_raw.get("upgraded_phase_11"),
+            scenario_deltas=deltas,
+        )
+
+    fb_raw = _read_json_if_present(root / "FEEDBACK_POLICY_EVALUATION.json")
+    if fb_raw is None:
+        feedback = Phase11FeedbackSummary(status="unavailable")
+    else:
+        compact_scenarios = [
+            {
+                "scenario": s.get("scenario"),
+                "selected": s.get("selected"),
+                "expected": s.get("expected"),
+                "passed": s.get("passed"),
+                "policy_flips": s.get("policy_flips"),
+                "reason": s.get("reason") or (
+                    f"policy_flips={s.get('policy_flips')}" if "policy_flips" in s else ""
+                ),
+            }
+            for s in fb_raw.get("scenarios") or []
+            if isinstance(s, dict)
+        ]
+        sweep_summary = [
+            {
+                "correctness_floor": item.get("correctness_floor"),
+                "mediocre_60pct_vs_unmeasured": (
+                    (item.get("cases") or {}).get("mediocre_60pct_challenger_vs_unmeasured_default") or {}
+                ).get("selected"),
+                "prevented_weak_promotion": (
+                    (item.get("cases") or {}).get("mediocre_60pct_challenger_vs_unmeasured_default") or {}
+                ).get("prevented_weak_promotion"),
+                "adapted_from_20pct_failing": (
+                    (item.get("cases") or {}).get("60pct_challenger_vs_20pct_degraded_default") or {}
+                ).get("adapted_from_failing_default"),
+            }
+            for item in fb_raw.get("correctness_floor_sensitivity_analysis") or []
+            if isinstance(item, dict)
+        ]
+        feedback = Phase11FeedbackSummary(
+            status="available",
+            evidence_type=fb_raw.get("evidence_type"),
+            is_simulated=bool(fb_raw.get("is_simulated", True)),
+            external_api_calls_made=fb_raw.get("external_api_calls_made"),
+            production_db_check=fb_raw.get("production_db_check"),
+            current_thresholds=fb_raw.get("current_thresholds"),
+            scenarios=compact_scenarios,
+            sensitivity_sweep=sweep_summary,
+            threshold_assessment=fb_raw.get("threshold_assessment"),
+        )
+
+    return Phase11EvidenceBundle(
+        offline_arithmetic=offline,
+        failure_recovery=failure,
+        feedback_optimizer=feedback,
+        v2_live_evidence=load_latest_v2_evidence(evidence_path=v2_evidence_path),
     )

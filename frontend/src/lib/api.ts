@@ -726,3 +726,243 @@ export function getBenchmarkExportUrl(
 ): string {
   return `${getApiBaseUrl()}/api/v1/benchmarks/sessions/${encodeURIComponent(sessionId)}/export.${format}`;
 }
+
+export type EvaluationMode = "deterministic_offline" | "mocked_fault_injection" | "live_or_mocked";
+
+export interface UpgradedDatasetSummaryDTO {
+  dataset_id: string;
+  version: string;
+  suite: "upgraded_v2";
+  case_count: number;
+  category_counts: Record<string, number>;
+  evaluation_mode_counts: Record<string, number>;
+  category_evaluation_modes: Record<string, EvaluationMode>;
+  preserves_v1_suites: boolean;
+}
+
+export interface UpgradedPipelineBudgetProposalDTO {
+  pipeline: BenchmarkPipeline;
+  estimated_model_calls: number;
+  deterministic_zero_call_cases: number;
+  unsupported_cases: string[];
+  model_provider: string | null;
+  model_id: string | null;
+  model_configured: boolean | null;
+}
+
+export interface UpgradedDryRunDTO {
+  dataset_id: string;
+  version: string;
+  suite: "upgraded_v2";
+  case_count: number;
+  execution_pairs: number;
+  optimization_preference: OptimizationPreference;
+  estimated_total_model_calls: number;
+  estimated_adaptive_calls_saved_vs_fixed_advanced: number;
+  estimated_text_subset_calls_saved_vs_fixed_advanced: number;
+  pipelines: UpgradedPipelineBudgetProposalDTO[];
+  no_provider_requests_made: boolean;
+  methodology_note: string;
+}
+
+export interface UpgradedLivePlanOptionDTO {
+  plan_id: string;
+  title: string;
+  recommended: boolean;
+  hard_max_external_attempts: number;
+  estimated_external_attempts: number;
+  optimization_preference: OptimizationPreference;
+  pipelines: BenchmarkPipeline[];
+  deterministic_offline_cases: string[];
+  live_case_ids: string[];
+  excluded_fault_injection_cases: string[];
+  unsupported_cases: string[];
+  stop_on_429: boolean;
+  cooldown_seconds: number;
+  rationale: string;
+}
+
+export interface UpgradedLiveExecutionPlansDTO {
+  dataset_id: string;
+  version: string;
+  zero_live_calls_made: boolean;
+  requires_explicit_owner_approval: boolean;
+  exclusion_reason: string;
+  plans: UpgradedLivePlanOptionDTO[];
+}
+
+export interface UpgradedBenchmarkMetricsDTO {
+  pipeline: BenchmarkPipeline;
+  case_count: number;
+  overall_pass_rate: number;
+  category_accuracy: Record<string, number>;
+  model_calls: number | null;
+  model_calls_saved_vs_advanced: number | null;
+  deterministic_offload_rate: number | null;
+  false_offload_rate: number | null;
+  false_negative_offload_rate: number | null;
+  truncation_occurrence_rate: number;
+  truncation_recovery_success_rate: number | null;
+  mean_latency_ms: number | null;
+  median_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  total_tokens: number | null;
+  cost_coverage: number | null;
+  unsupported_count: number;
+  outage_count: number;
+  evaluation_mode_breakdown: Record<string, Record<string, number | null>>;
+}
+
+export interface UpgradedCaseObservationDTO {
+  case_id: string;
+  category: string;
+  evaluation_mode: EvaluationMode | null;
+  pipeline: BenchmarkPipeline;
+  execution_status: string;
+  answer: string | null;
+  correct: boolean;
+  offloaded_to_calculator: boolean;
+  should_offload_to_calculator: boolean;
+  latency_ms: number | null;
+  model_calls: number | null;
+}
+
+export interface UpgradedCohortSummaryDTO {
+  evaluation_mode: EvaluationMode;
+  case_ids: string[];
+  pipelines: Record<string, UpgradedBenchmarkMetricsDTO>;
+}
+
+export interface UpgradedRunResponseDTO {
+  run_id: string;
+  created_at: string;
+  dataset_id: string;
+  version: string;
+  execution_mode: "deterministic_only" | "mocked_transport" | "live_approved";
+  plan_id: string;
+  status: string;
+  halted_reason: string | null;
+  optimization_preference: OptimizationPreference;
+  hard_max_external_calls: number;
+  used_external_calls: number;
+  used_http_attempts: number;
+  elapsed_seconds: number;
+  total_pairs_planned: number;
+  total_pairs_executed: number;
+  production_db_mutated: boolean;
+  historical_v1_sessions_preserved: boolean;
+  cohorts: UpgradedCohortSummaryDTO[];
+  pipeline_metrics: Record<string, UpgradedBenchmarkMetricsDTO>;
+  observations: UpgradedCaseObservationDTO[];
+}
+
+export interface UpgradedEvidenceStatusDTO {
+  status: "available" | "not_run_yet";
+  live_evaluation_pending: boolean;
+  message: string;
+  evidence: UpgradedRunResponseDTO | null;
+}
+
+export interface Phase11OfflineSummaryDTO {
+  status: "available" | "unavailable";
+  evidence_type: string | null;
+  external_api_calls_made: number | null;
+  case_count: number | null;
+  additional_cases_offloaded_at_zero_model_calls: number | null;
+  baseline_v1_1_0: Record<string, number | string | null> | null;
+  upgraded_phase_11: Record<string, number | string | null> | null;
+}
+
+export interface Phase11FailureScenarioDeltaDTO {
+  scenario_id: string;
+  name: string;
+  expected_failure_category: string;
+  baseline_status: string | null;
+  upgraded_status: string | null;
+  baseline_escalations: number | null;
+  upgraded_escalations: number | null;
+  upgraded_reused_tool_outputs: string[];
+  unique_provider_configs_upgraded: boolean | null;
+  budget_compliance: boolean | null;
+  incomplete_never_verified: boolean | null;
+}
+
+export interface Phase11FailureRecoverySummaryDTO {
+  status: "available" | "unavailable";
+  evidence_type: string | null;
+  external_api_calls_made: number | null;
+  scenario_count: number | null;
+  baseline_v1_1_0: Record<string, number | string | boolean | null> | null;
+  upgraded_phase_11: Record<string, number | string | boolean | null> | null;
+  scenario_deltas: Phase11FailureScenarioDeltaDTO[];
+}
+
+export interface Phase11FeedbackSummaryDTO {
+  status: "available" | "unavailable";
+  evidence_type: string | null;
+  is_simulated: boolean;
+  external_api_calls_made: number | null;
+  production_db_check: Record<string, number | boolean> | null;
+  current_thresholds: Record<string, number> | null;
+  scenarios: Array<{
+    scenario: string;
+    selected?: string;
+    expected?: string;
+    passed?: boolean;
+    policy_flips?: number;
+    reason?: string;
+  }>;
+  sensitivity_sweep: Array<{
+    correctness_floor: number;
+    mediocre_60pct_vs_unmeasured?: string;
+    prevented_weak_promotion?: boolean;
+    adapted_from_20pct_failing?: boolean;
+  }>;
+  threshold_assessment: string | null;
+}
+
+export interface Phase11EvidenceBundleDTO {
+  offline_arithmetic: Phase11OfflineSummaryDTO;
+  failure_recovery: Phase11FailureRecoverySummaryDTO;
+  feedback_optimizer: Phase11FeedbackSummaryDTO;
+  v2_live_evidence: UpgradedEvidenceStatusDTO;
+}
+
+export function fetchV2Dataset(signal?: AbortSignal): Promise<UpgradedDatasetSummaryDTO> {
+  return requestJson("/api/v1/benchmarks/v2/dataset", { method: "GET", signal });
+}
+
+export function dryRunV2Benchmark(
+  optimizationPreference: OptimizationPreference,
+  signal?: AbortSignal,
+): Promise<UpgradedDryRunDTO> {
+  return requestJson(
+    `/api/v1/benchmarks/v2/dry-run?optimization_preference=${encodeURIComponent(optimizationPreference)}`,
+    { method: "POST", signal },
+  );
+}
+
+export function fetchV2LivePlans(signal?: AbortSignal): Promise<UpgradedLiveExecutionPlansDTO> {
+  return requestJson("/api/v1/benchmarks/v2/live-plans", { method: "GET", signal });
+}
+
+export function runV2DeterministicBenchmark(
+  optimizationPreference: OptimizationPreference,
+): Promise<UpgradedRunResponseDTO> {
+  return requestJson("/api/v1/benchmarks/v2/run", {
+    method: "POST",
+    body: JSON.stringify({
+      mode: "deterministic_only",
+      owner_approved: false,
+      plan_id: "deterministic_subset",
+      pipelines: ["adaptive"],
+      optimization_preference: optimizationPreference,
+      hard_max_external_calls: 0,
+      stop_on_429: true,
+    }),
+  });
+}
+
+export function fetchPhase11Evidence(signal?: AbortSignal): Promise<Phase11EvidenceBundleDTO> {
+  return requestJson("/api/v1/benchmarks/phase11-evidence", { method: "GET", signal });
+}

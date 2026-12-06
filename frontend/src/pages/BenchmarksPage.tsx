@@ -3,13 +3,18 @@ import { Download, Play, RefreshCw, RotateCcw, Search, Square } from "lucide-rea
 import {
   cancelBenchmark,
   dryRunBenchmark,
+  dryRunV2Benchmark,
   fetchBenchmarkDatasets,
   fetchBenchmarkResults,
   fetchBenchmarkSession,
   fetchBenchmarkSessions,
+  fetchPhase11Evidence,
+  fetchV2Dataset,
+  fetchV2LivePlans,
   getBenchmarkExportUrl,
   isRequestAbortError,
   resumeBenchmark,
+  runV2DeterministicBenchmark,
   startBenchmark,
   type BenchmarkConfigurationDTO,
   type BenchmarkDatasetDTO,
@@ -19,7 +24,13 @@ import {
   type BenchmarkSessionDTO,
   type BenchmarkSessionStatus,
   type OptimizationPreference,
+  type Phase11EvidenceBundleDTO,
+  type UpgradedDatasetSummaryDTO,
+  type UpgradedDryRunDTO,
+  type UpgradedLiveExecutionPlansDTO,
+  type UpgradedRunResponseDTO,
 } from "../lib/api";
+import { Phase11EvidencePanel } from "../components/Phase11EvidencePanel";
 import { InlineNotice, MetricTile, PageIntro, Panel, StatePill } from "../components/ui";
 
 const benchmarkPipelines: BenchmarkPipeline[] = [
@@ -174,7 +185,14 @@ function BenchmarkBars({
 export function BenchmarksPage(): ReactElement {
   const [datasets, setDatasets] = useState<BenchmarkDatasetDTO[]>([]);
   const [sessions, setSessions] = useState<BenchmarkSessionDTO[]>([]);
-  const [selectedSuite, setSelectedSuite] = useState<"smoke" | "full">("smoke");
+  const [selectedSuite, setSelectedSuite] = useState<"smoke" | "full" | "upgraded_v2">("smoke");
+  const [v2Dataset, setV2Dataset] = useState<UpgradedDatasetSummaryDTO | null>(null);
+  const [v2DryRun, setV2DryRun] = useState<UpgradedDryRunDTO | null>(null);
+  const [v2LivePlans, setV2LivePlans] = useState<UpgradedLiveExecutionPlansDTO | null>(null);
+  const [v2DetRun, setV2DetRun] = useState<UpgradedRunResponseDTO | null>(null);
+  const [v2DetRunning, setV2DetRunning] = useState(false);
+  const [phase11Evidence, setPhase11Evidence] = useState<Phase11EvidenceBundleDTO | null>(null);
+  const [phase11Loading, setPhase11Loading] = useState(true);
   const [configuration, setConfiguration] = useState<BenchmarkConfigurationDTO>(defaultBenchmarkConfiguration);
   const [dryRun, setDryRun] = useState<BenchmarkDryRunDTO | null>(null);
   const [dryRunSignature, setDryRunSignature] = useState<string | null>(null);
@@ -200,10 +218,12 @@ export function BenchmarksPage(): ReactElement {
   const [inspectedResult, setInspectedResult] = useState<BenchmarkResultDTO | null>(null);
   const startLock = useRef(false);
 
-  const dataset = datasets.find((item) => item.suite === selectedSuite);
+  const isV2Suite = selectedSuite === "upgraded_v2";
+  const v1Suite: "smoke" | "full" = isV2Suite ? "smoke" : selectedSuite;
+  const dataset = datasets.find((item) => item.suite === v1Suite);
   const requestConfiguration: BenchmarkConfigurationDTO = {
     ...configuration,
-    suite: selectedSuite,
+    suite: v1Suite,
     dataset_version: dataset?.version ?? configuration.dataset_version,
   };
   const requestSignature = JSON.stringify(requestConfiguration);
@@ -238,6 +258,15 @@ export function BenchmarksPage(): ReactElement {
           setPageError(error instanceof Error ? error.message : "Previous sessions could not be loaded.");
         }
       });
+
+    void Promise.all([
+      fetchV2Dataset(controller.signal).then(setV2Dataset).catch(() => undefined),
+      fetchV2LivePlans(controller.signal).then(setV2LivePlans).catch(() => undefined),
+      fetchPhase11Evidence(controller.signal)
+        .then(setPhase11Evidence)
+        .catch(() => undefined)
+        .finally(() => setPhase11Loading(false)),
+    ]);
 
     return () => controller.abort();
   }, []);
@@ -341,6 +370,7 @@ export function BenchmarksPage(): ReactElement {
     setConfiguration((current) => ({ ...current, ...patch }));
     setDryRun(null);
     setDryRunSignature(null);
+    setV2DryRun(null);
     setConfirmingStart(false);
     setStartConfirmed(false);
   };
@@ -349,16 +379,38 @@ export function BenchmarksPage(): ReactElement {
     setDryRunLoading(true);
     setPageError(null);
     try {
-      const estimate = await dryRunBenchmark(requestConfiguration);
-      setDryRun(estimate);
-      setDryRunSignature(requestSignature);
-      setNotice("Dry run complete. No provider requests were made.");
+      if (isV2Suite) {
+        const v2Estimate = await dryRunV2Benchmark(configuration.optimization_preference);
+        setV2DryRun(v2Estimate);
+        setNotice("V2 dry run complete. No provider requests were made.");
+      } else {
+        const estimate = await dryRunBenchmark(requestConfiguration);
+        setDryRun(estimate);
+        setDryRunSignature(requestSignature);
+        setNotice("Dry run complete. No provider requests were made.");
+      }
     } catch (error) {
       setPageError(error instanceof Error ? error.message : "Dry run failed.");
       setDryRun(null);
       setDryRunSignature(null);
+      setV2DryRun(null);
     } finally {
       setDryRunLoading(false);
+    }
+  };
+
+  const runDeterministicV2 = async () => {
+    setV2DetRunning(true);
+    setPageError(null);
+    setNotice(null);
+    try {
+      const result = await runV2DeterministicBenchmark(configuration.optimization_preference);
+      setV2DetRun(result);
+      setNotice("Deterministic V2 subset completed with 0 external model calls.");
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : "Deterministic V2 run failed.");
+    } finally {
+      setV2DetRunning(false);
     }
   };
 
@@ -659,12 +711,19 @@ export function BenchmarksPage(): ReactElement {
               aria-label="Evaluation dataset"
               value={selectedSuite}
               onChange={(event) => {
-                const suite = event.target.value as "smoke" | "full";
+                const suite = event.target.value as "smoke" | "full" | "upgraded_v2";
                 setSelectedSuite(suite);
-                updateConfiguration({
-                  suite,
-                  dataset_version: datasets.find((item) => item.suite === suite)?.version ?? "1.0.0",
-                });
+                if (suite === "upgraded_v2") {
+                  setDryRun(null);
+                  setDryRunSignature(null);
+                  setConfirmingStart(false);
+                  setStartConfirmed(false);
+                } else {
+                  updateConfiguration({
+                    suite,
+                    dataset_version: datasets.find((item) => item.suite === suite)?.version ?? "1.0.0",
+                  });
+                }
               }}
             >
               {datasets.map((item) => (
@@ -673,6 +732,11 @@ export function BenchmarksPage(): ReactElement {
                 </option>
               ))}
               {!datasets.length ? <option value="smoke">{datasetLoading ? "Loading datasets…" : "Smoke · 6 cases"}</option> : null}
+              <option value="upgraded_v2">
+                {v2Dataset
+                  ? `Upgraded V2 · ${v2Dataset.case_count} cases · 11 categories · v${v2Dataset.version}`
+                  : "Upgraded V2 · 22 cases · 11 categories"}
+              </option>
             </select>
           </label>
 
@@ -762,7 +826,7 @@ export function BenchmarksPage(): ReactElement {
               type="button"
               className="btn-secondary"
               onClick={() => void runDryRun()}
-              disabled={dryRunLoading || datasetLoading || !dataset}
+              disabled={dryRunLoading || (isV2Suite ? !v2Dataset : datasetLoading || !dataset)}
             >
               {dryRunLoading ? <span className="button-spinner" /> : <RefreshCw aria-hidden="true" />}
               {dryRunLoading ? "Estimating…" : "Run dry run"}
@@ -770,7 +834,7 @@ export function BenchmarksPage(): ReactElement {
             <button
               type="button"
               className="btn-primary"
-              disabled={!estimateIsCurrent || starting || isActive}
+              disabled={isV2Suite || !estimateIsCurrent || starting || isActive}
               onClick={() => {
                 setConfirmingStart(true);
                 setStartConfirmed(false);
@@ -782,7 +846,21 @@ export function BenchmarksPage(): ReactElement {
           </div>
         </div>
 
-        {dataset ? (
+        {isV2Suite && v2Dataset ? (
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)" }}>
+            <span className="eyebrow">{v2Dataset.dataset_id} · {v2Dataset.case_count} cases</span>
+            {Object.entries(v2Dataset.evaluation_mode_counts ?? {}).map(([mode, count]) => (
+              <span className="badge-tag badge-tag--teal" key={mode}>
+                {mode}: <strong>{count}</strong>
+              </span>
+            ))}
+            {Object.entries(v2Dataset.category_counts ?? {}).map(([category, count]) => (
+              <span className="badge-tag" key={category}>
+                {category}: <strong>{count}</strong>
+              </span>
+            ))}
+          </div>
+        ) : dataset ? (
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px", marginTop: "16px", paddingTop: "14px", borderTop: "1px solid var(--border-subtle)" }}>
             <span className="eyebrow">{dataset.dataset_id} · {dataset.case_count} cases</span>
             {Object.entries(dataset.category_counts).map(([category, count]) => (
@@ -798,7 +876,43 @@ export function BenchmarksPage(): ReactElement {
           </div>
         )}
 
-        {dryRun ? (
+        {isV2Suite && v2DryRun ? (
+          <div className="stack-md" style={{ marginTop: "16px" }} aria-label="V2 dry-run estimate">
+            <div className="metric-grid metric-grid--3">
+              <MetricTile label="Estimated total V2 calls" value={benchmarkNumber(v2DryRun.estimated_total_model_calls)} detail="Planning estimate only (0 calls made)" tone="teal" />
+              <MetricTile label="Adaptive calls saved vs advanced" value={benchmarkNumber(v2DryRun.estimated_adaptive_calls_saved_vs_fixed_advanced)} detail={`${v2DryRun.estimated_text_subset_calls_saved_vs_fixed_advanced} saved on text subset`} tone="indigo" />
+              <MetricTile label="Execution pairs" value={benchmarkNumber(v2DryRun.execution_pairs)} detail={`${v2DryRun.case_count} cases × 3 pipelines`} />
+            </div>
+            <InlineNotice tone="info">
+              <strong>No live auto-run:</strong> To run V2 deterministically (0 calls) or inspect quota-capped live plans Plan A/B/C, use the Phase 11 V2 controls below.
+            </InlineNotice>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Pipeline</th>
+                    <th>Provider / model</th>
+                    <th>Zero-call deterministic</th>
+                    <th>Estimated calls</th>
+                    <th>Unsupported cases</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {v2DryRun.pipelines.map((item) => (
+                    <tr key={item.pipeline}>
+                      <td>{benchmarkPipelineLabels[item.pipeline]}</td>
+                      <td>{item.model_provider && item.model_id ? `${item.model_provider} · ${item.model_id}` : "Multiple adaptive slots"}</td>
+                      <td className="mono">{item.deterministic_zero_call_cases}</td>
+                      <td className="mono">{item.estimated_model_calls}</td>
+                      <td>{item.unsupported_cases.length ? item.unsupported_cases.join(", ") : "None"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p style={{ margin: 0, fontSize: "13px", color: "var(--text-secondary)" }}>{v2DryRun.methodology_note}</p>
+          </div>
+        ) : dryRun && !isV2Suite ? (
           <div className="stack-md" style={{ marginTop: "16px" }} aria-label="Dry-run estimate">
             <div className="metric-grid metric-grid--3">
               <MetricTile label="Estimated logical calls" value={benchmarkNumber(dryRun.estimated_model_calls)} detail="Planning estimate only" tone="teal" />
@@ -1492,6 +1606,15 @@ export function BenchmarksPage(): ReactElement {
           </div>
         )}
       </Panel>
+
+      <Phase11EvidencePanel
+        evidence={phase11Evidence}
+        loading={phase11Loading}
+        v2LivePlans={v2LivePlans}
+        v2DetRun={v2DetRun}
+        v2DetRunning={v2DetRunning}
+        onRunDeterministicV2={() => void runDeterministicV2()}
+      />
 
       <Panel title="Methodology & interpretation" subtitle="Deterministic evaluation rules with zero synthetic claims">
         <div className="balanced-grid">
