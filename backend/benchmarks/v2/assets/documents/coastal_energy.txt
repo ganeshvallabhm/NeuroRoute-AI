@@ -1,0 +1,3 @@
+Coastal Microgrid Operations Brief
+
+The demonstration site has 12 storage modules. Each rack stores 14 cells, and 5 racks are currently in service. The monitoring desk records charge status at noon and midnight. This synthetic brief is prepared solely for NeuroRoute benchmark evaluation.

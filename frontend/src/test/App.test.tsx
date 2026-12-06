@@ -1306,4 +1306,21 @@ describe("NeuroRoute premium frontend", () => {
     expect(await screen.findByText(/SIMULATED TEMP DB \(0 API calls\)/i)).toBeInTheDocument();
     expect(screen.getByText("Threshold & margin triggered adaptation")).toBeInTheDocument();
   });
+
+  it("displays 7-scenario guided judge walkthrough in QuickStartModal without auto-calling providers", async () => {
+    const fetch = mockBaseFetch();
+    render(<App />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: /^Quick start$/i })[0]);
+    expect(await screen.findByText(/7-SCENARIO GUIDED JUDGE WALKTHROUGH/i)).toBeInTheDocument();
+    expect(screen.getByText(/Natural-language arithmetic offload/i)).toBeInTheDocument();
+    expect(screen.getByText(/SIMULATED TEMP DB \(0 API calls\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/HISTORICAL/i).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: /Load NL arithmetic/i }));
+    expect(await screen.findByDisplayValue("What is 15 percent of 2400?")).toBeInTheDocument();
+    expect(
+      fetch.mock.calls.some(([url]) => String(url).includes("/api/v1/infer") || String(url).includes("test-connectivity")),
+    ).toBe(false);
+  });
 });

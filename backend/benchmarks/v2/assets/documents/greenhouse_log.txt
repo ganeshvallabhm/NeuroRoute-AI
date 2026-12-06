@@ -1,0 +1,3 @@
+North Window Greenhouse Log
+
+The seedling humidity target is 65 percent. The current trial has 9 trays with 6 seedlings in each tray. Two trays are moved outside after the morning check. The watering record is reviewed every 3 days. This synthetic log is prepared solely for NeuroRoute benchmark evaluation.

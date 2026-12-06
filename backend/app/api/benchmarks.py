@@ -4,7 +4,8 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
-from app.api.dependencies import get_benchmark_runner
+from app.api.dependencies import get_adapter_registry, get_benchmark_runner
+from app.adapters.registry import AdapterRegistry
 from app.benchmark.schemas import (
     BenchmarkConfiguration,
     BenchmarkDatasetSummary,
@@ -20,6 +21,14 @@ from app.benchmark.service import (
     BenchmarkSessionConflict,
     BenchmarkStateError,
 )
+from app.benchmark.v2 import (
+    UpgradedDatasetSummary,
+    UpgradedDryRunResponse,
+    dry_run_v2_plan,
+    load_v2_dataset,
+)
+from collections import Counter
+from typing import Literal
 
 router = APIRouter(prefix="/benchmarks", tags=["benchmarks"])
 
@@ -165,4 +174,32 @@ async def export_benchmark_csv(
         content=data,
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="benchmark-{session_id}.csv"'},
+    )
+
+
+@router.get("/v2/dataset", response_model=UpgradedDatasetSummary)
+async def get_v2_benchmark_dataset() -> UpgradedDatasetSummary:
+    """Return validated metadata for the upgraded 11-category v2 evaluation suite."""
+    dataset = load_v2_dataset()
+    return UpgradedDatasetSummary(
+        dataset_id=dataset.dataset_id,
+        version=dataset.version,
+        suite=dataset.suite,
+        case_count=len(dataset.cases),
+        category_counts=dict(Counter(case.category for case in dataset.cases)),
+        preserves_v1_suites=True,
+    )
+
+
+@router.post("/v2/dry-run", response_model=UpgradedDryRunResponse)
+async def dry_run_v2_benchmark(
+    optimization_preference: Literal["speed", "balanced", "cost_efficiency", "reliability"] = Query(
+        default="balanced"
+    ),
+    adapter_registry: AdapterRegistry = Depends(get_adapter_registry),
+) -> UpgradedDryRunResponse:
+    """Estimate upgraded_v2 model calls across all 11 categories without making provider requests."""
+    return dry_run_v2_plan(
+        adapter_registry=adapter_registry,
+        optimization_preference=optimization_preference,
     )

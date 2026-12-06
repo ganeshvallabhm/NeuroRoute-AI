@@ -131,18 +131,44 @@ def run_task_verifications(
                 )
             )
         elif final_answer:
-            stopwords = {"the","a","an","is","are","of","to","in","and","or","for","with","on","at","it","as"}
-            ans_tokens = set(_TOKEN_RE.findall(final_answer.lower())) - stopwords
-            ev_tokens = set(_TOKEN_RE.findall(" ".join(h["excerpt"].lower() for h in hits))) - stopwords
-            overlap = len(ans_tokens & ev_tokens)
-            grounded = overlap >= 2 or (len(ans_tokens) <= 4 and overlap >= 1)
-            checks.append(
-                VerificationCheckResult(
-                    check_name="citation_lexical_grounding",
-                    check_type="citation",
-                    passed=grounded,
-                    details=(
-                        f"Retrieved {len(hits)} passage(s) with {overlap} overlapping lexical terms "
+            ans_lower = final_answer.lower()
+            explicit_abstention = any(
+                phrase in ans_lower
+                for phrase in (
+                    "insufficient evidence",
+                    "not provided in the",
+                    "not specified in the",
+                    "cannot be determined from the",
+                )
+            )
+            if explicit_abstention:
+                missing_evidence.append(
+                    "Model abstained cleanly because retrieved passages do not contain the requested fact."
+                )
+                checks.append(
+                    VerificationCheckResult(
+                        check_name="citation_abstention_alignment",
+                        check_type="citation",
+                        passed=True,
+                        details="Model explicitly abstained rather than inventing an unsupported claim.",
+                        is_independent=True,
+                        answer_candidate_id=answer_candidate_id,
+                        graph_revision=graph_revision,
+                    )
+                )
+            else:
+                stopwords = {"the","a","an","is","are","of","to","in","and","or","for","with","on","at","it","as"}
+                ans_tokens = set(_TOKEN_RE.findall(ans_lower)) - stopwords
+                ev_tokens = set(_TOKEN_RE.findall(" ".join(h["excerpt"].lower() for h in hits))) - stopwords
+                overlap = len(ans_tokens & ev_tokens)
+                grounded = overlap >= 2 or (len(ans_tokens) <= 4 and overlap >= 1)
+                checks.append(
+                    VerificationCheckResult(
+                        check_name="citation_lexical_grounding",
+                        check_type="citation",
+                        passed=grounded,
+                        details=(
+                            f"Retrieved {len(hits)} passage(s) with {overlap} overlapping lexical terms "
                         "(lexical overlap does not prove semantic entailment)."
                     ),
                     is_independent=True,

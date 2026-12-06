@@ -316,6 +316,14 @@ export default function App(): ReactElement {
         open={guideOpen}
         onClose={() => setGuideOpen(false)}
         onLoadSafeDemo={loadSafeArithmeticDemo}
+        onSelectScenario={(targetPage, prompt) => {
+          if (prompt) {
+            setDraftQuery(prompt);
+            setDraftNonce((value) => value + 1);
+          }
+          setGuideOpen(false);
+          navigate(targetPage);
+        }}
       />
     </div>
   );
