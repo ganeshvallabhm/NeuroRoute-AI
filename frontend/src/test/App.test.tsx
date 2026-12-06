@@ -1155,4 +1155,80 @@ describe("NeuroRoute premium frontend", () => {
     expect(screen.getByText("26.4% lower median latency vs lightweight")).toBeInTheDocument();
     expect(screen.getByText("67.4% lower median latency vs advanced")).toBeInTheDocument();
   });
+
+  it("displays post-execution cancelled/completed node states rather than stale pre-execution pending snapshots in Workflow Explorer", async () => {
+    const fetch = mockBaseFetch();
+    const baseImpl = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/v1/telemetry/runs")) {
+        return new Response(JSON.stringify({
+          runs: [{
+            run_id: "f3ed73bb00c24a028caef7a887886b34",
+            endpoint: "/api/v1/infer",
+            request_summary: "Explain cloud computing with three examples.",
+            status: "budget_exhausted",
+            complexity_tier: "trivial_lookup",
+            complexity_score: 0.05,
+            total_latency_ms: 5.1,
+            total_prompt_tokens: null,
+            total_completion_tokens: null,
+            total_thinking_tokens: null,
+            total_tokens: null,
+            estimated_equivalent_cost_usd: null,
+            cost_status: "not_applicable",
+            error_category: "model_call_budget",
+            error_message: "Terminated cleanly due to computational budget limit.",
+            created_at: "2026-12-06T12:49:20Z",
+          }],
+          total_count: 1,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/infer/f3ed73bb00c24a028caef7a887886b34/workflow")) {
+        return new Response(JSON.stringify({
+          run_id: "f3ed73bb00c24a028caef7a887886b34",
+          workflow_graph: {
+            graph_id: "8853072702a4",
+            revision: 0,
+            nodes: [{
+              node_id: "synth_1",
+              component_id: "model.lightweight",
+              dependencies: [],
+              required_capabilities: ["text_generation"],
+              status: "cancelled",
+              latency_ms: null,
+              error_message: "Model call budget (0) exhausted.",
+            }],
+            edges: [],
+            rationale: "Conservative default.",
+          },
+          graph_revisions: [{
+            graph_id: "8853072702a4",
+            revision: 0,
+            nodes: [{
+              node_id: "synth_1",
+              component_id: "model.lightweight",
+              dependencies: [],
+              required_capabilities: ["text_generation"],
+              status: "pending",
+              latency_ms: null,
+              error_message: null,
+            }],
+            edges: [],
+            rationale: "Conservative default.",
+          }],
+          confidence: { score: null, level: "unverified", is_heuristic: true, signals: [], missing_evidence: [] },
+          budget_usage: {},
+          termination_reason: "Terminated cleanly due to computational budget limit.",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return baseImpl(input, init);
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Workflow Explorer" }));
+    expect(await screen.findByText(/f3ed73bb00c2/)).toBeInTheDocument();
+    expect(await screen.findByText("cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("pending")).not.toBeInTheDocument();
+  });
 });

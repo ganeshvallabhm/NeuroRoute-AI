@@ -920,7 +920,9 @@ export function BenchmarksPage(): ReactElement {
             aria-label="Previous benchmark session"
             value={selectedSessionId}
             onChange={(event) => {
-              setSelectedSessionId(event.target.value);
+              const nextId = event.target.value;
+              if (nextId === selectedSessionId) return;
+              setSelectedSessionId(nextId);
               setSession(null);
               setResults([]);
               setSessionError(null);

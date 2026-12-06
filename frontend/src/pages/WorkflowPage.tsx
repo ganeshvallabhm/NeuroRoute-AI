@@ -33,7 +33,7 @@ export function WorkflowPage({ initialRunId }: { initialRunId?: string | null })
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchTelemetryRuns(50, controller.signal)
+    void fetchTelemetryRuns(100, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
         setRuns(response.runs);
@@ -58,14 +58,21 @@ export function WorkflowPage({ initialRunId }: { initialRunId?: string | null })
     void fetchRunWorkflow(selectedRun, controller.signal)
       .then((value) => {
         if (controller.signal.aborted) return;
-        const revisions = value.graph_revisions.length > 0 ? value.graph_revisions : [value.workflow_graph];
+        const rawRevisions = value.graph_revisions.length > 0 ? value.graph_revisions : [value.workflow_graph];
+        const finalGraph = value.workflow_graph;
+        const mergedRevisions = rawRevisions.map((rev, idx) =>
+          idx === rawRevisions.length - 1 && rev.revision === finalGraph.revision ? finalGraph : rev,
+        );
+        if (!mergedRevisions.some((rev) => rev.revision === finalGraph.revision)) {
+          mergedRevisions.push(finalGraph);
+        }
         setWorkflow({
-          workflow_graph: value.workflow_graph,
-          graph_revisions: revisions,
+          workflow_graph: finalGraph,
+          graph_revisions: mergedRevisions,
           confidence: value.confidence,
           termination_reason: value.termination_reason,
         });
-        setRevisionIndex(revisions.length - 1);
+        setRevisionIndex(mergedRevisions.length - 1);
       })
       .catch((err) => {
         if (!isRequestAbortError(err) && !controller.signal.aborted) {
@@ -204,7 +211,11 @@ export function WorkflowPage({ initialRunId }: { initialRunId?: string | null })
                 {selectedNode.required_capabilities.join(", ") || "None listed"}
               </div>
               <div>
-                <strong>Node message:</strong> {selectedNode.error_message ?? "Completed cleanly with no node errors."}
+                <strong>Node message:</strong>{" "}
+                {selectedNode.error_message
+                  ?? (selectedNode.status === "completed"
+                    ? "Completed cleanly with no node errors."
+                    : `Node state: ${selectedNode.status} (planned stage before completion).`)}
               </div>
             </div>
           ) : (

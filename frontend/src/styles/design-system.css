@@ -161,8 +161,10 @@ html.light {
 }
 
 .app-shell--collapsed .sidebar-brand-row {
+  flex-direction: column;
   justify-content: center;
-  padding: 0 8px;
+  gap: 6px;
+  padding: 10px 8px;
 }
 
 .brand-link {
@@ -225,7 +227,6 @@ html.light {
 }
 
 .app-shell--collapsed .brand-lockup__text,
-.app-shell--collapsed .sidebar-collapse-button,
 .app-shell--collapsed .sidebar-tagline,
 .app-shell--collapsed .sidebar-nav__label,
 .app-shell--collapsed .sidebar-link__text,
@@ -1475,10 +1476,8 @@ html.light {
 /* Architecture Pipeline */
 .arch-flow {
   display: grid;
-  grid-template-columns: repeat(7, minmax(145px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
-  overflow-x: auto;
-  padding-bottom: 6px;
 }
 
 .arch-stage {

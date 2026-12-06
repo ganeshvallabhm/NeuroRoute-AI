@@ -16,7 +16,7 @@ export function HistoryPage({
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetchTelemetryRuns(50, controller.signal)
+    void fetchTelemetryRuns(100, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
         setRuns(response.runs);
