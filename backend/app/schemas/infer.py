@@ -136,6 +136,20 @@ class ConfidenceReport(BaseModel):
     known_limitations: list[str]
 
 
+class StrategyTransitionDTO(BaseModel):
+    """Structured record of an adaptive strategy transition during escalation or recovery."""
+
+    attempt: int
+    previous_strategy: str
+    failure_reason: str
+    failure_category: str | None = None
+    new_strategy: str
+    escalation_reason: str
+    reused_node_ids: list[str] = Field(default_factory=list)
+    remaining_budget: dict[str, Any] = Field(default_factory=dict)
+    outcome: Literal["succeeded", "failed", "partial", "halted"] = "failed"
+
+
 class EscalationEventDTO(BaseModel):
     """Record of a bounded corrective escalation attempt."""
 
@@ -144,6 +158,11 @@ class EscalationEventDTO(BaseModel):
     action_taken: str
     added_node_ids: list[str]
     succeeded: bool
+    failure_category: str | None = None
+    previous_strategy: str | None = None
+    new_strategy: str | None = None
+    reused_node_ids: list[str] = Field(default_factory=list)
+    remaining_budget: dict[str, Any] = Field(default_factory=dict)
 
 
 class BudgetUsageSummary(BaseModel):
@@ -180,6 +199,7 @@ class InferResponse(BaseModel):
     verification_results: list[VerificationCheckResult] = Field(default_factory=list)
     confidence: ConfidenceReport
     escalation_events: list[EscalationEventDTO] = Field(default_factory=list)
+    strategy_transitions: list[StrategyTransitionDTO] = Field(default_factory=list)
     execution_status: ExecutionStatus
     total_latency_ms: float
     model_calls: int

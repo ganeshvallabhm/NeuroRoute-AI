@@ -19,31 +19,111 @@ from app.schemas.infer import (
 )
 
 
+def is_thinking_capable_model(provider: str | None, model_id: str | None) -> bool:
+    """Return True when a model allocates internal thinking tokens from the output budget."""
+    normalized_model = (model_id or "").strip().lower()
+    if not normalized_model:
+        return False
+    if provider is not None and provider != "gemini":
+        return "thinking" in normalized_model or "reasoner" in normalized_model
+    if "lite" in normalized_model:
+        return False
+    return (
+        normalized_model.startswith("gemini-3")
+        or normalized_model.startswith("gemini-2.5")
+        or "thinking" in normalized_model
+        or "pro" in normalized_model
+    )
+
+
+def _thinking_overhead_tokens(
+    *,
+    provider: str | None,
+    model_id: str | None,
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None,
+) -> int:
+    if not is_thinking_capable_model(provider, model_id):
+        return 0
+    if reasoning_effort == "high":
+        return 768
+    if reasoning_effort == "medium":
+        return 512
+    if reasoning_effort == "low":
+        return 256
+    return 0
+
+
+def slot_provider_and_model(
+    settings: Settings,
+    component_id: str,
+) -> tuple[str | None, str | None]:
+    """Resolve configured (provider, model_id) for an allowlisted model/vision slot."""
+    mapping = {
+        "model.lightweight": (
+            settings.neuroroute_lightweight_provider,
+            settings.neuroroute_lightweight_model_id,
+        ),
+        "model.advanced": (
+            settings.neuroroute_advanced_provider,
+            settings.neuroroute_advanced_model_id,
+        ),
+        "model.vision": (
+            settings.neuroroute_vision_provider,
+            settings.neuroroute_vision_model_id,
+        ),
+        "tool.vision_handler": (
+            settings.neuroroute_vision_provider,
+            settings.neuroroute_vision_model_id,
+        ),
+        "model.verifier": (
+            settings.neuroroute_verifier_provider,
+            settings.neuroroute_verifier_model_id,
+        ),
+    }
+    return mapping.get(component_id, (None, None))
+
+
 def allocate_output_budget(
     *,
     analysis: ComplexityAnalysisOutput,
     preference: OptimizationPreference,
     role: Literal["synth", "verifier", "vision"],
     max_token_budget: int,
+    model_id: str | None = None,
+    provider: str | None = None,
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None,
 ) -> int:
-    """Allocate a task-appropriate output budget clamped by the remaining token limit."""
+    """Allocate a task- and thinking-aware output budget clamped by remaining token budget."""
+    cap = min(4096, max(1, max_token_budget))
+    overhead = _thinking_overhead_tokens(
+        provider=provider,
+        model_id=model_id,
+        reasoning_effort=reasoning_effort,
+    )
     if role == "verifier":
         table = {"speed": 64, "cost_efficiency": 64, "balanced": 96, "reliability": 128}
-        return min(table[preference], max_token_budget)
+        return min(table[preference] + overhead, cap)
     if role == "vision":
         table = {"speed": 128, "cost_efficiency": 160, "balanced": 256, "reliability": 384}
-        return min(table[preference], max_token_budget)
+        return min(table[preference] + overhead, cap)
 
     band = analysis.complexity_band
     if band == "trivial_lookup":
         table = {"speed": 96, "cost_efficiency": 128, "balanced": 160, "reliability": 256}
+        base = table[preference]
     elif band == "focused_single_tool" and analysis.structured_output_requested:
-        table = {"speed": 192, "cost_efficiency": 192, "balanced": 256, "reliability": 384}
+        table = {"speed": 224, "cost_efficiency": 256, "balanced": 320, "reliability": 512}
+        base = table[preference]
     elif band == "focused_single_tool":
-        table = {"speed": 192, "cost_efficiency": 224, "balanced": 256, "reliability": 512}
+        table = {"speed": 192, "cost_efficiency": 224, "balanced": 320, "reliability": 512}
+        base = table[preference]
+    elif band in {"compound_multitool", "deep_multimodal_synthesis"}:
+        table = {"speed": 448, "cost_efficiency": 512, "balanced": 768, "reliability": 1024}
+        base = table[preference]
     else:
-        table = {"speed": 320, "cost_efficiency": 384, "balanced": 512, "reliability": 768}
-    return min(table[preference], max_token_budget)
+        table = {"speed": 384, "cost_efficiency": 448, "balanced": 640, "reliability": 896}
+        base = table[preference]
+    return min(base + overhead, cap)
 
 
 def select_reasoning_effort(
@@ -63,12 +143,49 @@ def select_reasoning_effort(
         return "low" if "multi_step_reasoning" in analysis.detected_task_types else "minimal"
     if preference == "reliability":
         return "low" if analysis.complexity_band == "trivial_lookup" else "medium"
-    if (
-        "multi_step_reasoning" in analysis.detected_task_types
-        or analysis.complexity_band in {"compound_multitool", "standard_reasoning", "deep_multimodal_synthesis"}
-    ):
+    if analysis.complexity_band in {"compound_multitool", "deep_multimodal_synthesis"}:
         return "medium"
+    if analysis.complexity_band == "trivial_lookup":
+        return "minimal"
     return "low"
+
+
+def adapt_budget_for_truncation(
+    *,
+    previous_max_tokens: int,
+    previous_reasoning_effort: Literal["minimal", "low", "medium", "high"] | None,
+    remaining_token_budget: int,
+    role: Literal["synth", "verifier", "vision"] = "synth",
+    model_id: str | None = None,
+    provider: str | None = None,
+    max_cap: int = 2048,
+) -> tuple[int, Literal["minimal", "low", "medium", "high"] | None, bool, str]:
+    """Adapt (max_tokens, reasoning_effort) after MAX_TOKENS truncation without repeating configs."""
+    step_down: dict[str | None, Literal["minimal", "low", "medium", "high"] | None] = {
+        "high": "medium",
+        "medium": "low",
+        "low": "minimal",
+        "minimal": "minimal",
+        None: "minimal" if is_thinking_capable_model(provider, model_id) else None,
+    }
+    new_effort = step_down.get(previous_reasoning_effort, previous_reasoning_effort)
+    effective_cap = min(max_cap, 4096, max(1, remaining_token_budget))
+    if role == "verifier":
+        desired_tokens = max(previous_max_tokens * 2, previous_max_tokens + 128, 256)
+    else:
+        desired_tokens = max(previous_max_tokens * 2, previous_max_tokens + 512, 1024)
+    new_max_tokens = min(desired_tokens, effective_cap)
+    if effective_cap > previous_max_tokens and new_max_tokens <= previous_max_tokens:
+        new_max_tokens = min(previous_max_tokens + 256, effective_cap)
+    if remaining_token_budget > 0 and new_max_tokens < previous_max_tokens and effective_cap >= previous_max_tokens:
+        new_max_tokens = previous_max_tokens
+
+    changed = (new_max_tokens > previous_max_tokens) or (new_effort != previous_reasoning_effort)
+    note = (
+        f"max_tokens {previous_max_tokens}->{new_max_tokens}, "
+        f"reasoning_effort {previous_reasoning_effort}->{new_effort}"
+    )
+    return new_max_tokens, new_effort, changed, note
 
 
 def build_task_system_prompt(analysis: ComplexityAnalysisOutput) -> str | None:
@@ -305,6 +422,14 @@ class WorkflowPlanner:
             rationale_parts.append("Added parallel deterministic calculator node.")
 
         if has_image:
+            vision_provider, vision_model_id = slot_provider_and_model(
+                self._settings, "model.vision"
+            )
+            vision_effort = select_reasoning_effort(
+                analysis=analysis,
+                preference=request.optimization_preference,
+                role="vision",
+            )
             nodes.append(
                 WorkflowNodeSpec(
                     node_id="vision_1",
@@ -318,12 +443,11 @@ class WorkflowPlanner:
                             preference=request.optimization_preference,
                             role="vision",
                             max_token_budget=request.max_token_budget,
+                            provider=vision_provider,
+                            model_id=vision_model_id,
+                            reasoning_effort=vision_effort,
                         ),
-                        "reasoning_effort": select_reasoning_effort(
-                            analysis=analysis,
-                            preference=request.optimization_preference,
-                            role="vision",
-                        ),
+                        "reasoning_effort": vision_effort,
                     },
                     dependencies=[],
                     output_bindings={"response": "vision_answer"},
@@ -378,6 +502,12 @@ class WorkflowPlanner:
             rationale_parts.append(opt_reason)
 
             synth_id = "synth_1"
+            synth_provider, synth_model_id = slot_provider_and_model(self._settings, chosen_model)
+            synth_effort = select_reasoning_effort(
+                analysis=analysis,
+                preference=request.optimization_preference,
+                role="synth",
+            )
             synth_params: dict[str, object] = {
                 "prompt": request.query,
                 "max_tokens": allocate_output_budget(
@@ -385,13 +515,12 @@ class WorkflowPlanner:
                     preference=request.optimization_preference,
                     role="synth",
                     max_token_budget=request.max_token_budget,
+                    provider=synth_provider,
+                    model_id=synth_model_id,
+                    reasoning_effort=synth_effort,
                 ),
                 "temperature": 0.0 if analysis.structured_output_format == "json" else (0.1 if (needs_doc or needs_math) else 0.2),
-                "reasoning_effort": select_reasoning_effort(
-                    analysis=analysis,
-                    preference=request.optimization_preference,
-                    role="synth",
-                ),
+                "reasoning_effort": synth_effort,
             }
             system_prompt = build_task_system_prompt(analysis)
             if system_prompt is not None:
@@ -419,6 +548,14 @@ class WorkflowPlanner:
                 )
             )
             if should_verify:
+                ver_provider, ver_model_id = slot_provider_and_model(
+                    self._settings, "model.verifier"
+                )
+                ver_effort = select_reasoning_effort(
+                    analysis=analysis,
+                    preference=request.optimization_preference,
+                    role="verifier",
+                )
                 nodes.append(
                     WorkflowNodeSpec(
                         node_id="verify_1",
@@ -431,12 +568,11 @@ class WorkflowPlanner:
                                 preference=request.optimization_preference,
                                 role="verifier",
                                 max_token_budget=request.max_token_budget,
+                                provider=ver_provider,
+                                model_id=ver_model_id,
+                                reasoning_effort=ver_effort,
                             ),
-                            "reasoning_effort": select_reasoning_effort(
-                                analysis=analysis,
-                                preference=request.optimization_preference,
-                                role="verifier",
-                            ),
+                            "reasoning_effort": ver_effort,
                         },
                         dependencies=[synth_id],
                         output_bindings={"verdict_text": "verifier_verdict"},

@@ -34,6 +34,7 @@ class DAGExecutionState:
     warnings: list[str] = field(default_factory=list)
     failed_provider_endpoints: dict[tuple[str, str], str] = field(default_factory=dict)
     error_details: list[tuple[str, str, str]] = field(default_factory=list)
+    node_error_categories: dict[str, str] = field(default_factory=dict)
 
 
 def _compose_model_prompt(
@@ -272,10 +273,18 @@ class AsyncDAGExecutor:
                 )
                 if result.status == "success" and finish_reason:
                     normalized_finish = finish_reason.upper()
-                    if normalized_finish in {"MAX_TOKENS", "LENGTH", "CONTENT_FILTER", "SAFETY"}:
+                    if normalized_finish in {"MAX_TOKENS", "LENGTH"}:
                         result.status = "error"
                         result.error_category = "truncated_response"
-                        result.error_message = f"Model response ended with finish_reason={finish_reason}; answer may be incomplete."
+                        result.error_message = (
+                            f"Model response truncated with finish_reason={finish_reason}; output budget insufficient."
+                        )
+                    elif normalized_finish in {"CONTENT_FILTER", "SAFETY"}:
+                        result.status = "error"
+                        result.error_category = "content_filtered"
+                        result.error_message = (
+                            f"Model response blocked with finish_reason={finish_reason}; policy filter triggered."
+                        )
                 node.latency_ms = result.latency_ms
                 exec_state.results[node.node_id] = result
                 await budget.record_http_attempts(result.http_attempts if result.is_model_call else 0)
@@ -310,6 +319,7 @@ class AsyncDAGExecutor:
                     exec_state.error_details.append(
                         (node.component_id, category, node.error_message)
                     )
+                    exec_state.node_error_categories[node.node_id] = category
                     if category in {"unreachable", "auth_error", "rate_limited"}:
                         endpoint = component.adapter_endpoint()
                         if endpoint is not None:

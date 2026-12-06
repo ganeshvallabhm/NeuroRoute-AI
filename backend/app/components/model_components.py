@@ -60,6 +60,7 @@ class VerifierOutput(BaseModel):
     verdict_text: str
     candidate_answer: str
     verified_flag: bool | None = None
+    finish_reason: str | None = None
     latency_ms: float
     usage: TokenUsage
 
@@ -243,6 +244,7 @@ class VerifierModelComponent(BaseComponent):
             verdict_text=response.content,
             candidate_answer=parsed_input.candidate_answer,
             verified_flag=verified_flag,
+            finish_reason=response.finish_reason,
             latency_ms=response.latency_ms,
             usage=response.usage,
         )

@@ -128,6 +128,7 @@ class VisionOutput(BaseModel):
     size_bytes: int
     provider: str
     model_id: str
+    finish_reason: str | None = None
     latency_ms: float
     usage: TokenUsage
 
@@ -225,6 +226,7 @@ class VisionHandlerComponent(BaseComponent):
             size_bytes=validated.size_bytes,
             provider=response.provider,
             model_id=response.model_id,
+            finish_reason=response.finish_reason,
             latency_ms=response.latency_ms,
             usage=response.usage,
         )
