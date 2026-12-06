@@ -21,6 +21,10 @@ ALLOWED_IMAGE_MIMES = {"image/png", "image/jpeg", "image/jpg"}
 class VisionValidationError(ValueError):
     """Raised when an image upload fails format, size, or dimension checks."""
 
+    def __init__(self, message: str, *, error_category: str = "invalid_input") -> None:
+        super().__init__(message)
+        self.error_category = error_category
+
 
 @dataclass(frozen=True)
 class ValidatedImage:
@@ -53,7 +57,8 @@ def validate_image_bytes(
     normalized_mime = (claimed_content_type or "").split(";")[0].strip().lower()
     if normalized_mime and normalized_mime not in ALLOWED_IMAGE_MIMES:
         raise VisionValidationError(
-            f"Unsupported image MIME type '{normalized_mime}'. Only PNG and JPEG are allowed."
+            f"Unsupported image MIME type '{normalized_mime}'. Only PNG and JPEG are allowed.",
+            error_category="unsupported_modality",
         )
 
     try:
@@ -65,7 +70,8 @@ def validate_image_bytes(
 
     if detected_format not in ALLOWED_IMAGE_FORMATS:
         raise VisionValidationError(
-            f"Unsupported image format '{detected_format or 'unknown'}'. Only PNG and JPEG are allowed."
+            f"Unsupported image format '{detected_format or 'unknown'}'. Only PNG and JPEG are allowed.",
+            error_category="unsupported_modality",
         )
 
     canonical_mime = ALLOWED_IMAGE_FORMATS[detected_format]
@@ -186,7 +192,7 @@ class VisionHandlerComponent(BaseComponent):
             raise ComponentError(
                 str(exc),
                 status="rejected",
-                error_category="invalid_input",
+                error_category=exc.error_category,
             ) from exc
 
         adapter = self._adapter_registry.get_adapter("vision")

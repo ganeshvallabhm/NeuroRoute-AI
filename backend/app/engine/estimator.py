@@ -168,7 +168,7 @@ def _extract_nl_arithmetic_expression(text: str) -> tuple[str, str] | None:
     if re.search(r"__|import\s*\(|eval\s*\(|exec\s*\(|open\s*\(", stripped, flags=re.IGNORECASE):
         return None
     if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", stripped) or re.search(
-        r"\b\d{3}-\d{3}-\d{4}\b|\b\d{10,}\b|[A-Za-z]+-\d{3}-\d+",
+        r"\b\d{3}-\d{3}-\d{4}\b|\b\d{10,}\b|[A-Za-z]+-\d{2,}-\d+",
         stripped,
     ):
         return None
@@ -295,18 +295,18 @@ def _extract_math_with_span(text: str) -> tuple[str, str] | None:
     stripped = text.strip()
     if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", stripped):
         return None
-    if re.search(r"\b\d{3}-\d{3}-\d{4}\b|\b\d{10,}\b|[A-Za-z]+-\d{3}-\d+", stripped):
+    if re.search(r"\b\d{3}-\d{3}-\d{4}\b|\b\d{10,}\b|[A-Za-z]+-\d{2,}-\d+", stripped):
         return None
 
     lower = stripped.lower()
-    candidate = re.sub(r"^(?:calculate|compute|evaluate|find|what\s+is|solve)\s*:?\s*", "", lower)
-    candidate = candidate.rstrip("?. ").strip()
-    candidate = _normalize_math_candidate(candidate)
+    raw_candidate = re.sub(r"^(?:calculate|compute|evaluate|find|what\s+is|solve)\s*:?\s*", "", lower)
+    raw_candidate = raw_candidate.rstrip("?. ").strip()
+    candidate = _normalize_math_candidate(raw_candidate)
 
     if candidate:
         try:
             evaluate_expression(candidate)
-            return candidate, candidate
+            return candidate, raw_candidate
         except CalculatorValidationError:
             pass
 
