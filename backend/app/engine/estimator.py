@@ -124,9 +124,32 @@ _MATH_BOILERPLATE_RE = re.compile(
 )
 
 
-def remaining_non_math_words(query: str, extracted_expr: str) -> list[str]:
-    """Return meaningful non-math topic words left after stripping math expression and boilerplate."""
-    remainder = query.lower().replace(extracted_expr.lower(), " ", 1)
+_NUM_TOKEN_RE = r"-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+_NL_REJECTION_TERMS = re.compile(
+    r"\b(?:usd|eur|inr|gbp|dollars?|euros?|per|each|seat|seats|cost|price|rate|tax|discount|interest|"
+    r"profit|loss|speed|distance|age|older|younger|years?|months?|days?|if|when|while|suppose|assume|assuming|"
+    r"explain|why|compare|analyze|analyse|according|document|report|policy|uploaded|pdf|image|picture|photo|"
+    r"json|yaml|csv|table|bullets|above|previous|step|then|difference|between|remainder)\b",
+    flags=re.IGNORECASE,
+)
+_NL_BOILERPLATE_PREFIX_RE = re.compile(
+    r"^(?:please\s+)?(?:(?:can|could)\s+you\s+)?(?:calculate|compute|evaluate|find|what\s+is|what's|tell\s+me|solve)\s*(?:the\s+(?:value|result)\s+of\s+)?",
+    flags=re.IGNORECASE,
+)
+
+
+def remaining_non_math_words(
+    query: str,
+    extracted_expr: str,
+    matched_span: str | None = None,
+) -> list[str]:
+    """Return meaningful non-math topic words left after stripping math expression/span and boilerplate."""
+    lowered = query.lower()
+    span = matched_span.lower() if matched_span else extracted_expr.lower()
+    if span and span in lowered:
+        remainder = lowered.replace(span, " ", 1)
+    else:
+        remainder = lowered.replace(extracted_expr.lower(), " ", 1)
     remainder = _MATH_BOILERPLATE_RE.sub(" ", remainder)
     return re.findall(r"[A-Za-z0-9]+", remainder)
 
@@ -135,8 +158,140 @@ def _normalize_math_candidate(candidate: str) -> str:
     return re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))", "", candidate.strip())
 
 
-def _safe_extract_math_expression(text: str) -> str | None:
-    """Extract one complete arithmetic expression without treating dates or identifiers as math."""
+def _extract_nl_arithmetic_expression(text: str) -> tuple[str, str] | None:
+    """Conservatively convert unambiguous standalone NL arithmetic into an AST-validated expression."""
+    stripped = text.strip()
+    if not stripped or len(stripped) > 220:
+        return None
+    if any(ch in stripped for ch in ("$", "€", "£", "₹", ";", "\n", "\r", "'", '"', "=", "[", "]", "{", "}", "\\", "`")):
+        return None
+    if re.search(r"__|import\s*\(|eval\s*\(|exec\s*\(|open\s*\(", stripped, flags=re.IGNORECASE):
+        return None
+    if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", stripped) or re.search(
+        r"\b\d{3}-\d{3}-\d{4}\b|\b\d{10,}\b|[A-Za-z]+-\d{3}-\d+",
+        stripped,
+    ):
+        return None
+    if _NL_REJECTION_TERMS.search(stripped):
+        return None
+    words_lower = set(re.findall(r"[a-z]+", stripped.lower()))
+    if words_lower & _AMBIGUOUS_PRONOUNS:
+        return None
+    if re.search(r"[!?]\s+\S", stripped) or re.search(r"(?<!\d)\.(?!\d)\s+\S", stripped):
+        return None
+
+    core = _NL_BOILERPLATE_PREFIX_RE.sub("", stripped).rstrip("?.! ").strip()
+    if not core:
+        return None
+
+    def _valid(compiled: str, span: str) -> tuple[str, str] | None:
+        normalized = _normalize_math_candidate(compiled)
+        try:
+            evaluate_expression(normalized)
+            return normalized, span
+        except CalculatorValidationError:
+            return None
+
+    def _parse_num_list(list_fragment: str) -> list[str] | None:
+        cleaned = re.sub(r"\s*,\s*(?:and\s+)?|\s+and\s+", "|", list_fragment.strip())
+        parts = [p.strip() for p in cleaned.split("|") if p.strip()]
+        if len(parts) < 2:
+            return None
+        nums: list[str] = []
+        for part in parts:
+            if not re.fullmatch(_NUM_TOKEN_RE, part):
+                return None
+            nums.append(_normalize_math_candidate(part))
+        return nums
+
+    # 1. Percentage: "15 percent of 2400" / "15% of 2400"
+    m = re.fullmatch(rf"({_NUM_TOKEN_RE})\s*(?:%|percent)\s+of\s+({_NUM_TOKEN_RE})", core, flags=re.IGNORECASE)
+    if m:
+        p, x = _normalize_math_candidate(m.group(1)), _normalize_math_candidate(m.group(2))
+        return _valid(f"({x}) * ({p} / 100)", core)
+
+    # 2. Division
+    for pat in (
+        rf"divide\s+({_NUM_TOKEN_RE})\s+by\s+({_NUM_TOKEN_RE})",
+        rf"({_NUM_TOKEN_RE})\s+divided\s+by\s+({_NUM_TOKEN_RE})",
+        rf"(?:the\s+)?quotient\s+of\s+({_NUM_TOKEN_RE})\s+and\s+({_NUM_TOKEN_RE})",
+        rf"(?:the\s+)?ratio\s+of\s+({_NUM_TOKEN_RE})\s+to\s+({_NUM_TOKEN_RE})",
+    ):
+        m = re.fullmatch(pat, core, flags=re.IGNORECASE)
+        if m:
+            a, b = _normalize_math_candidate(m.group(1)), _normalize_math_candidate(m.group(2))
+            return _valid(f"{a} / {b}", core)
+
+    # 3. Multiplication
+    for pat in (
+        rf"multiply\s+({_NUM_TOKEN_RE})\s+by\s+({_NUM_TOKEN_RE})",
+        rf"({_NUM_TOKEN_RE})\s+(?:multiplied\s+by|times)\s+({_NUM_TOKEN_RE})",
+    ):
+        m = re.fullmatch(pat, core, flags=re.IGNORECASE)
+        if m:
+            a, b = _normalize_math_candidate(m.group(1)), _normalize_math_candidate(m.group(2))
+            return _valid(f"{a} * {b}", core)
+
+    m = re.fullmatch(r"(?:the\s+)?product\s+of\s+(.+)", core, flags=re.IGNORECASE)
+    if m:
+        nums = _parse_num_list(m.group(1))
+        if nums:
+            expr = f"({' * '.join(nums)})" if len(nums) > 2 else f"{nums[0]} * {nums[1]}"
+            return _valid(expr, core)
+
+    # 4. Subtraction (argument order strictly preserved!)
+    m = re.fullmatch(rf"subtract\s+({_NUM_TOKEN_RE})\s+from\s+({_NUM_TOKEN_RE})", core, flags=re.IGNORECASE)
+    if m:
+        subtrahend, minuend = _normalize_math_candidate(m.group(1)), _normalize_math_candidate(m.group(2))
+        return _valid(f"{minuend} - {subtrahend}", core)
+
+    m = re.fullmatch(rf"({_NUM_TOKEN_RE})\s+minus\s+({_NUM_TOKEN_RE})", core, flags=re.IGNORECASE)
+    if m:
+        a, b = _normalize_math_candidate(m.group(1)), _normalize_math_candidate(m.group(2))
+        return _valid(f"{a} - {b}", core)
+
+    # 5. Addition / Sum / Total
+    for pat in (
+        r"(?:the\s+)?(?:sum|total)\s+of\s+(.+)",
+        r"add\s+(.+)",
+    ):
+        m = re.fullmatch(pat, core, flags=re.IGNORECASE)
+        if m:
+            frag = re.sub(r"\s+to\s+", " and ", m.group(1), flags=re.IGNORECASE) if core.lower().startswith("add ") else m.group(1)
+            nums = _parse_num_list(frag)
+            if nums:
+                expr = f"({' + '.join(nums)})" if len(nums) > 2 else f"{nums[0]} + {nums[1]}"
+                return _valid(expr, core)
+
+    if re.fullmatch(rf"{_NUM_TOKEN_RE}(?:\s+plus\s+{_NUM_TOKEN_RE})+", core, flags=re.IGNORECASE):
+        plus_nums = [_normalize_math_candidate(p) for p in re.split(r"\s+plus\s+", core, flags=re.IGNORECASE)]
+        expr = f"({' + '.join(plus_nums)})" if len(plus_nums) > 2 else f"{plus_nums[0]} + {plus_nums[1]}"
+        return _valid(expr, core)
+
+    # 6. Average / Mean & Roots / Squares
+    m = re.fullmatch(r"(?:the\s+)?(?:average|mean)\s+of\s+(.+)", core, flags=re.IGNORECASE)
+    if m:
+        nums = _parse_num_list(m.group(1))
+        if nums:
+            return _valid(f"(({' + '.join(nums)}) / {len(nums)})", core)
+
+    m = re.fullmatch(rf"(?:the\s+)?square\s+root\s+of\s+({_NUM_TOKEN_RE})", core, flags=re.IGNORECASE)
+    if m:
+        return _valid(f"sqrt({_normalize_math_candidate(m.group(1))})", core)
+
+    m = re.fullmatch(rf"({_NUM_TOKEN_RE})\s+squared", core, flags=re.IGNORECASE)
+    if m:
+        return _valid(f"pow({_normalize_math_candidate(m.group(1))}, 2)", core)
+
+    m = re.fullmatch(rf"({_NUM_TOKEN_RE})\s+cubed", core, flags=re.IGNORECASE)
+    if m:
+        return _valid(f"pow({_normalize_math_candidate(m.group(1))}, 3)", core)
+
+    return None
+
+
+def _extract_math_with_span(text: str) -> tuple[str, str] | None:
+    """Extract canonical arithmetic expression and matched source span."""
     stripped = text.strip()
     if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", stripped):
         return None
@@ -151,7 +306,7 @@ def _safe_extract_math_expression(text: str) -> str | None:
     if candidate:
         try:
             evaluate_expression(candidate)
-            return candidate
+            return candidate, candidate
         except CalculatorValidationError:
             pass
 
@@ -165,10 +320,17 @@ def _safe_extract_math_expression(text: str) -> str | None:
         candidate = _normalize_math_candidate(match.group(0))
         try:
             evaluate_expression(candidate)
-            return candidate
+            return candidate, match.group(0)
         except CalculatorValidationError:
             return None
-    return None
+
+    return _extract_nl_arithmetic_expression(stripped)
+
+
+def _safe_extract_math_expression(text: str) -> str | None:
+    """Extract one complete arithmetic expression without treating dates or identifiers as math."""
+    res = _extract_math_with_span(text)
+    return res[0] if res is not None else None
 
 
 class DecisionFactor(BaseModel):
@@ -202,6 +364,7 @@ class ComplexityAnalysisOutput(BaseModel):
     required_capabilities: list[str]
     suggested_components: list[str]
     extracted_math_expression: str | None = None
+    matched_math_span: str | None = None
     expression_coverage: float = Field(default=1.0, ge=0.0, le=1.0)
     verification_required: bool
     verification_reasons: list[str]
@@ -267,11 +430,17 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
     )
 
     # 2. Mathematical intent & candidate expression extraction
-    extracted_expr = _safe_extract_math_expression(text)
+    math_pair = _extract_math_with_span(text)
+    extracted_expr = math_pair[0] if math_pair is not None else None
+    matched_math_span = math_pair[1] if math_pair is not None else None
     expression_coverage = 1.0
     if extracted_expr:
-        remainder_words = remaining_non_math_words(text, extracted_expr)
-        math_chars = len(extracted_expr)
+        remainder_words = remaining_non_math_words(
+            text,
+            extracted_expr,
+            matched_span=matched_math_span,
+        )
+        math_chars = len(matched_math_span or extracted_expr)
         expression_coverage = round(
             math_chars / max(1, math_chars + len(" ".join(remainder_words))),
             4,
@@ -500,13 +669,19 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
         task_types.append("underspecified_query")
 
     # Select model synthesis component if non-trivial or synthesis needed
+    remainder_count = (
+        len(remaining_non_math_words(text, extracted_expr, matched_span=matched_math_span))
+        if extracted_expr is not None
+        else word_count
+    )
     pure_deterministic_math = (
         extracted_expr is not None
         and not doc_needed
         and not parsed.has_image
         and not reasoning_needed
         and not structured_requested
-        and word_count <= 12
+        and remainder_count <= 2
+        and word_count <= 18
     )
     if not pure_deterministic_math and not parsed.has_image:
         if reasoning_needed or (doc_needed and math_needed) or clamped_score >= 0.45:
@@ -544,6 +719,7 @@ def analyze_request_complexity(parsed: ComplexityAnalysisInput) -> ComplexityAna
         required_capabilities=list(dict.fromkeys(capabilities)),
         suggested_components=suggested_components,
         extracted_math_expression=extracted_expr,
+        matched_math_span=matched_math_span,
         expression_coverage=expression_coverage,
         verification_required=verification_required,
         verification_reasons=verification_reasons,

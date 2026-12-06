@@ -345,7 +345,14 @@ class WorkflowPlanner:
             needs_math
             and analysis.extracted_math_expression is not None
             and analysis.expression_coverage >= 0.75
-            and len(remaining_non_math_words(analysis.query, analysis.extracted_math_expression)) <= 2
+            and len(
+                remaining_non_math_words(
+                    analysis.query,
+                    analysis.extracted_math_expression,
+                    matched_span=analysis.matched_math_span,
+                )
+            )
+            <= 2
             and not needs_doc
             and not has_image
             and not needs_reasoning

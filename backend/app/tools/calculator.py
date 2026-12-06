@@ -246,7 +246,11 @@ class CalculatorComponent(BaseComponent):
                 error_category="unsafe_or_invalid_expression",
             ) from exc
 
-        formatted = str(value)
+        formatted = (
+            str(int(value))
+            if isinstance(value, float) and value.is_integer()
+            else str(value)
+        )
         output = CalculatorOutput(
             expression=parsed_input.expression.strip(),
             result=value,
