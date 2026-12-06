@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-04 (Phase 6B controlled live evaluation, release QA & documentation complete)
-**Current Phase**: Phase 6B — Final Live Evaluation, Release QA & Handover (**Source frozen at `831b5b6429a84ee2fc51127edbc5f007757871ae`; session `1de6d747bddd4482a362acfa71afa0dd` persisted `17/60` pairs before safe `quota_exhausted` HTTP `429` stop; Phase 5B `ecffcc370ae1447fbec3fceb7509cb4f` and Phase 5C `32b82d7fabd04adbbc803002f2e019f2` preserved; manual Chrome visual QA pending**)
+**Last Updated**: 2026-12-06 (Phase 10 Advanced Intelligence and Self-Optimization Upgrade complete on `feature/advanced-inference-optimization`)
+**Current Phase**: Phase 10 — Advanced Intelligence & Self-Optimization (**Branch `feature/advanced-inference-optimization` verified offline & via headless Chrome CDP; `main` @ `bef64910387a11eea40a3878af214329524f1905` (`v1.0.0-snh26`, `v1.1.0-snh26`) preserved intact; `0` Gemini API quota spent during Phase 10 verification**)
 
 ---
 
@@ -370,3 +370,22 @@ Inspection of `neuroroute_benchmarks.db` (`inference_runs`, `component_execution
   - Headless Chrome DevTools verification could not execute because Chrome `DevToolsActivePort` (`...\Google\Chrome\User Data\DevToolsActivePort`) was unavailable (`ENOENT`). Manual browser walkthrough across all `7` routes (`/`, `/playground`, `/workflow`, `/models`, `/benchmarks`, `/history`, `/architecture`) and responsive desktop/mobile widths should be completed manually before merging `feature/lovable-ui-integration` into `main`.
 - **Remaining Next Steps**:
   - After Gemini free-tier quota resets (or with billing/separate keys), optionally re-run `neuroroute-evaluation` (`full`) to obtain live post-optimization metrics on the `43` unreached pairs (`fact-001` adaptive + `14` unreached cases: `fact-002..004`, `doc-001..004`, `comp-001..003`, `json-001..002`, `vision-001..002`).
+
+---
+
+## Phase 10 — Advanced Intelligence and Self-Optimization Upgrade (`feature/advanced-inference-optimization`)
+
+### Completed Tasks (Priorities 1–7)
+- [x] **Priority 1 — Provider-Aware Thinking Budgets & Bounded `MAX_TOKENS` Recovery**: Upgraded `dag.py` (`is_thinking_capable_model`, thinking overhead headroom in `allocate_output_budget`, `adapt_budget_for_truncation`), `executor.py`, `model_components.py`, `vision.py`, and `stopping.py` (`determine_assurance_state(..., has_active_truncation=True)`).
+- [x] **Priority 2 — Failure-Aware Escalation Matrix & Tool Output Reuse**: Implemented 10-category `FAILURE_RECOVERY_MATRIX` (`stopping.py`), strategy fingerprint deduplication (`attempted_strategies`), completed intermediate node reuse (`reused_node_ids`), explicit abstention alignment (`verification.py`), and `StrategyTransitionDTO` recording (`orchestrator.py`).
+- [x] **Priority 3 — Correctness-Gated Optimizer, Stability Hysteresis & Isolated Simulation**: Enhanced `RoutingOptimizer` (`switch_margin = 0.08`, `correctness_floor = 0.55`, `PolicyAuditEntryDTO`), added `POST /api/v1/routing/simulate-evaluation` (ephemeral in-memory SQLite, `0` prod DB mutations, `0` LLM calls), and surfaced **Routing Intelligence** panel in `ModelsPage.tsx`.
+- [x] **Priority 4 — Conservative Natural-Language Arithmetic Offload**: Added AST-validated NL arithmetic parser (`estimator.py`, `calculator.py`) handling unambiguous forms (`Divide 144 by 12`, `What is 15 percent of 2400?`, etc.) with `0` model calls while rejecting ambiguous/currency/prose/malicious inputs.
+- [x] **Priority 5 — Explainable Routing & Execution Trace**: Added `RoutingDecisionSummaryDTO` across `InferResponse` and `GET /api/v1/infer/{run_id}/workflow` (`is_legacy_partial=true` / `"Unknown"` fallback on pre-Phase-10 runs) surfaced in `PlaygroundPage.tsx` and `WorkflowPage.tsx`.
+- [x] **Priority 6 — Upgraded 11-Category Evaluation Suite (`neuroroute-upgraded-v2`)**: Added 22-case `backend/benchmarks/v2/upgraded_v2.json`, `v2.py` metrics + dry-run (`GET /api/v1/benchmarks/v2/dataset`, `POST /api/v1/benchmarks/v2/dry-run`), preserving `v1` `smoke`/`full` and historical reports unchanged.
+- [x] **Priority 7 — Guided Judge Demonstration**: Added interactive 7-scenario Judge Walkthrough in `QuickStartModal.tsx` with explicit `LIVE OFFLINE (0 API calls)`, `HISTORICAL`, and `SIMULATED TEMP DB (0 API calls)` badges.
+
+### Observed Phase 10 Verification Results (`0` external Gemini calls)
+- **Backend Pytest** (`.\backend\.venv\Scripts\python.exe -m pytest backend/tests -v`): **`129 passed, 0 failed, 0 skipped`** in `15.15s` (`87` baseline + `42` Phase 10 tests).
+- **Frontend TypeScript / Vitest / Build**: `tsc -b` (`0` errors), **`20 passed, 0 failed`** (`17.03s`), `vite build` (`2246` modules, `8.99s`).
+- **Live Offline API & Chrome CDP QA**: `7/7` desktop (`1440x900`) & `2/2` mobile (`390x844`) views checked with `0` console/page/HTTP/overflow errors; `neuroroute.db` `inference_feedback == 0`, `neuroroute_benchmarks.db` `benchmark_sessions == 3`.
+- **Supporting Docs**: [ADVANCED_UPGRADE_REPORT.md](./SUBMISSION_PREPARATION/ADVANCED_UPGRADE_REPORT.md), [ADVANCED_TEST_RESULTS.json](./SUBMISSION_PREPARATION/ADVANCED_TEST_RESULTS.json), [REQUIREMENT_TRACEABILITY_MATRIX.md](./docs/REQUIREMENT_TRACEABILITY_MATRIX.md), [ADVANCED_OPTIMIZATION_PLAN.md](./docs/ADVANCED_OPTIMIZATION_PLAN.md), [FAILURE_AWARE_ESCALATION.md](./docs/FAILURE_AWARE_ESCALATION.md), [FEEDBACK_OPTIMIZATION_EVALUATION.md](./docs/FEEDBACK_OPTIMIZATION_EVALUATION.md), [UPGRADED_BENCHMARK_METHODOLOGY.md](./docs/UPGRADED_BENCHMARK_METHODOLOGY.md).
