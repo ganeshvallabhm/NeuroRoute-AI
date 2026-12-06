@@ -822,4 +822,337 @@ describe("NeuroRoute premium frontend", () => {
     expect(screen.getByText("0 tokens (no model call)")).toBeInTheDocument();
     expect(screen.getByText(/3\/3 correct \(100%\)/)).toBeInTheDocument();
   });
+
+  it("opens Quick Start guide and populates safe arithmetic example without auto-calling infer", async () => {
+    const fetch = mockBaseFetch();
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Quick start" }));
+    expect(await screen.findByRole("dialog", { name: "How NeuroRoute works" })).toBeInTheDocument();
+    expect(screen.getByText(/4\. Deterministic calculator vs AI models/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Load safe arithmetic example" }));
+    expect(screen.queryByRole("dialog", { name: "How NeuroRoute works" })).not.toBeInTheDocument();
+
+    const textarea = screen.getByLabelText("Inference query") as HTMLTextAreaElement;
+    expect(textarea.value).toBe("Calculate 247 * 36");
+    const inferCalls = fetch.mock.calls.filter(([input]) => String(input).endsWith("/api/v1/infer"));
+    expect(inferCalls.length).toBe(0);
+  });
+
+  it("displays zero-model badge and uncalibrated confidence disclosure on deterministic arithmetic run", async () => {
+    const fetch = mockBaseFetch();
+    const baseImpl = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/infer") && init?.method === "POST") {
+        return new Response(JSON.stringify({
+          run_id: "run_zero_001",
+          final_answer: "8892",
+          answer_assurance: "verified",
+          confidence: { score: 1.0, level: "high", is_heuristic: true, signals: [{ name: "calc", value: 1.0, detail: "exact" }], missing_evidence: [] },
+          request_analysis: {
+            modality: "text",
+            detected_task_types: ["arithmetic"],
+            complexity_score: 0.08,
+            complexity_band: "trivial_lookup",
+            requires_tools: true,
+            requires_retrieval: false,
+            requires_vision: false,
+            requires_verification: true,
+            estimated_tokens: 18,
+            rationale: "Deterministic arithmetic detected.",
+          },
+          workflow_graph: {
+            graph_id: "g_calc",
+            revision: 0,
+            nodes: [{
+              node_id: "calc_1",
+              component_id: "tool.calculator",
+              dependencies: [],
+              required_capabilities: ["deterministic_arithmetic"],
+              status: "completed",
+              latency_ms: 0.4,
+              error_message: null,
+            }],
+            edges: [],
+            rationale: "Routed directly to AST calculator.",
+          },
+          graph_revisions: [],
+          verification_results: [{ check_name: "deterministic_math_recheck", passed: true, details: "Exact AST match." }],
+          escalation_events: [],
+          evidence_citations: [],
+          partial_results: { calc_1: { value: 8892 } },
+          total_latency_ms: 1.1,
+          model_calls: 0,
+          prompt_tokens: null,
+          completion_tokens: null,
+          thinking_tokens: null,
+          total_tokens: null,
+          estimated_cost_usd: 0,
+          cost_status: "not_applicable",
+          cost_coverage: { status: "not_applicable", value: 0, complete: true },
+          execution_status: "completed",
+          termination_reason: "Completed cleanly with 0 external model calls.",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/infer/run_zero_001/workflow")) {
+        return new Response(JSON.stringify({
+          run_id: "run_zero_001",
+          workflow_graph: {
+            graph_id: "g_calc",
+            revision: 0,
+            nodes: [{ node_id: "calc_1", component_id: "tool.calculator", dependencies: [], required_capabilities: ["deterministic_arithmetic"], status: "completed", latency_ms: 0.4, error_message: null }],
+            edges: [],
+            rationale: "Routed directly to AST calculator.",
+          },
+          graph_revisions: [],
+          confidence: { score: 1.0, level: "high", is_heuristic: true, signals: [], missing_evidence: [] },
+          budget_usage: {},
+          termination_reason: "Completed cleanly with 0 external model calls.",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return baseImpl(input, init);
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /Safe Arithmetic \(247 \* 36\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Run inference" }));
+
+    expect(await screen.findByText("8892")).toBeInTheDocument();
+    expect(screen.getByText("No external model required")).toBeInTheDocument();
+    expect(screen.getByText(/Explicitly uncalibrated heuristic estimate/i)).toBeInTheDocument();
+    expect(screen.getByText("0 (no model call)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Inspect DAG" }));
+    expect(await screen.findByRole("heading", { name: "Workflow Explorer" })).toBeInTheDocument();
+  });
+
+  it("supports Workflow Explorer revision selection and History filtering", async () => {
+    const fetch = mockBaseFetch();
+    const baseImpl = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/v1/telemetry/runs")) {
+        return new Response(JSON.stringify({
+          runs: [
+            {
+              run_id: "run_esc_999", endpoint: "/api/v1/infer", request_summary: "Compound multi-step doc check",
+              status: "budget_exhausted", complexity_tier: "complex_reasoning", complexity_score: 0.88,
+              total_latency_ms: 910, total_prompt_tokens: 120, total_completion_tokens: 40,
+              total_thinking_tokens: null, total_tokens: 160, estimated_equivalent_cost_usd: null,
+              cost_status: "unknown", error_category: null, error_message: null, created_at: "2026-12-06T10:00:00Z",
+            },
+            {
+              run_id: "run_doc_002", endpoint: "/api/v1/documents", request_summary: "Uploaded policy.txt",
+              status: "completed", complexity_tier: null, complexity_score: null,
+              total_latency_ms: 14, total_prompt_tokens: null, total_completion_tokens: null,
+              total_thinking_tokens: null, total_tokens: null, estimated_equivalent_cost_usd: 0,
+              cost_status: "not_applicable", error_category: null, error_message: null, created_at: "2026-12-06T09:50:00Z",
+            },
+          ],
+          total_count: 2,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/infer/run_esc_999/workflow")) {
+        return new Response(JSON.stringify({
+          run_id: "run_esc_999",
+          workflow_graph: {
+            graph_id: "g_esc_final",
+            revision: 1,
+            nodes: [
+              { node_id: "ret_1", component_id: "retriever.tfidf", dependencies: [], required_capabilities: ["lexical_retrieval"], status: "completed", latency_ms: 12, error_message: null },
+              { node_id: "adv_1", component_id: "model.advanced", dependencies: ["ret_1"], required_capabilities: ["complex_reasoning"], status: "completed", latency_ms: 820, error_message: null },
+            ],
+            edges: [{ source: "ret_1", target: "adv_1", kind: "escalation" }],
+            rationale: "Escalated after verifier uncertainty.",
+          },
+          graph_revisions: [
+            {
+              graph_id: "g_esc_init",
+              revision: 0,
+              nodes: [
+                { node_id: "ret_1", component_id: "retriever.tfidf", dependencies: [], required_capabilities: ["lexical_retrieval"], status: "completed", latency_ms: 12, error_message: null },
+              ],
+              edges: [],
+              rationale: "Initial single-branch plan.",
+            },
+            {
+              graph_id: "g_esc_final",
+              revision: 1,
+              nodes: [
+                { node_id: "ret_1", component_id: "retriever.tfidf", dependencies: [], required_capabilities: ["lexical_retrieval"], status: "completed", latency_ms: 12, error_message: null },
+                { node_id: "adv_1", component_id: "model.advanced", dependencies: ["ret_1"], required_capabilities: ["complex_reasoning"], status: "completed", latency_ms: 820, error_message: null },
+              ],
+              edges: [{ source: "ret_1", target: "adv_1", kind: "escalation" }],
+              rationale: "Escalated after verifier uncertainty.",
+            },
+          ],
+          confidence: { score: 0.62, level: "medium", is_heuristic: true, signals: [], missing_evidence: [] },
+          budget_usage: {},
+          termination_reason: "Escalation cap reached cleanly.",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return baseImpl(input, init);
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Execution History" }));
+    expect(await screen.findByText(/run_esc_999/)).toBeInTheDocument();
+    expect(screen.getByText(/run_doc_002/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Search execution history"), { target: { value: "policy" } });
+    expect(screen.queryByText(/run_esc_999/)).not.toBeInTheDocument();
+    expect(screen.getByText(/run_doc_002/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Search execution history"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inspect DAG" }));
+
+    expect(await screen.findByRole("button", { name: "Revision 0 (1 nodes)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revision 1 (2 nodes)" })).toBeInTheDocument();
+    expect(screen.getByText(/Escalated after verifier uncertainty/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Revision 0 (1 nodes)" }));
+    expect(screen.getByText(/Initial single-branch plan/)).toBeInTheDocument();
+  });
+
+  it("distinguishes 4 logical slots from 2 distinct configured models in Model Registry without auto-probing", async () => {
+    const fetch = mockBaseFetch();
+    const baseImpl = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/models/status")) {
+        return new Response(JSON.stringify({
+          configured_count: 4,
+          total_count: 4,
+          slots: [
+            { slot: "lightweight", configured: true, provider: "gemini", model_id: "gemini-3.5-flash-lite", base_url: "https://generativelanguage.googleapis.com", missing_reason: null },
+            { slot: "advanced", configured: true, provider: "gemini", model_id: "gemini-3-flash-preview", base_url: "https://generativelanguage.googleapis.com", missing_reason: null },
+            { slot: "vision", configured: true, provider: "gemini", model_id: "gemini-3.5-flash-lite", base_url: "https://generativelanguage.googleapis.com", missing_reason: null },
+            { slot: "verifier", configured: true, provider: "gemini", model_id: "gemini-3-flash-preview", base_url: "https://generativelanguage.googleapis.com", missing_reason: null },
+          ],
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return baseImpl(input, init);
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Model Registry" }));
+
+    expect(await screen.findByText("Distinct configured models")).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+    expect(screen.getByText(/both advanced and verifier slots resolve to gemini-3-flash-preview/i)).toBeInTheDocument();
+
+    const probeCalls = fetch.mock.calls.filter(([input]) => String(input).includes("test-connectivity"));
+    expect(probeCalls.length).toBe(0);
+  });
+
+  it("derives arithmetic savings dynamically on matched 5-case arithmetic evidence", async () => {
+    const fetch = mockBaseFetch();
+    const session = {
+      session_id: "1de6d747bddd4482a362acfa71afa0dd",
+      dataset_id: "neuroroute-full",
+      dataset_version: "1.0.0",
+      suite: "full",
+      status: "quota_exhausted",
+      configuration: {},
+      model_configuration: {},
+      progress_completed: 17,
+      progress_total: 60,
+      current_case_id: "full-factual-1",
+      current_pipeline: "adaptive",
+      elapsed_execution_ms: 158000,
+      estimated_model_calls: 54,
+      maximum_model_calls: 96,
+      aggregates: {},
+      error_message: "Gemini returned HTTP 429.",
+      created_at: "2026-12-06T08:00:00Z",
+      started_at: "2026-12-06T08:00:00Z",
+      completed_at: null,
+    };
+
+    const makeRow = (
+      idx: number,
+      pipeline: "fixed_lightweight" | "fixed_advanced" | "adaptive",
+      calls: number,
+      tokens: number | null,
+      latency: number,
+    ) => ({
+      result_id: `arith-${idx}-${pipeline}`,
+      case_id: `arith-${idx}`,
+      pipeline,
+      category: "arithmetic",
+      status: "completed",
+      answer: "100",
+      grade: { case_id: `arith-${idx}`, passed: true, completed: true, checks: { exact: true }, failure_reason: null },
+      model_provider: calls > 0 ? "gemini" : null,
+      model_id: calls > 0 ? (pipeline === "fixed_advanced" ? "gemini-3-flash-preview" : "gemini-3.5-flash-lite") : null,
+      logical_model_calls: calls,
+      budget_model_calls_reserved: calls,
+      http_attempts: calls,
+      latency_ms: latency,
+      input_tokens: tokens,
+      output_tokens: tokens !== null ? 0 : null,
+      thinking_tokens: null,
+      total_tokens: tokens,
+      provider_total_tokens: tokens,
+      escalations: 0,
+      cost_status: calls === 0 ? "not_applicable" : "unknown",
+      actual_billed_cost_usd: 0,
+      estimated_equivalent_cost_usd: null,
+      error_category: null,
+      error_message: null,
+    });
+
+    const results = [
+      makeRow(1, "fixed_lightweight", 1, 67, 4100),
+      makeRow(1, "fixed_advanced", 1, 210, 9900),
+      makeRow(1, "adaptive", 0, null, 2),
+      makeRow(2, "fixed_lightweight", 1, 67, 4300),
+      makeRow(2, "fixed_advanced", 1, 210, 10050),
+      makeRow(2, "adaptive", 0, null, 3),
+      makeRow(3, "fixed_lightweight", 1, 67, 4496.36),
+      makeRow(3, "fixed_advanced", 1, 210, 10154.88),
+      makeRow(3, "adaptive", 1, 26, 3310.51),
+      makeRow(4, "fixed_lightweight", 1, 68, 4600),
+      makeRow(4, "fixed_advanced", 1, 211, 10300),
+      makeRow(4, "adaptive", 1, 27, 3400),
+      makeRow(5, "fixed_lightweight", 1, 68, 4700),
+      makeRow(5, "fixed_advanced", 1, 212, 10400),
+      makeRow(5, "adaptive", 1, 27, 3500),
+    ];
+
+    fetch.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/health")) {
+        return new Response(JSON.stringify({ status: "ok", service: "NeuroRoute AI", version: "0.3.0", environment: "development", phase: "Phase 8", timestamp: "2026-12-06T08:00:00Z", configured_slots: 4, total_slots: 4 }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/documents")) {
+        return new Response(JSON.stringify({ documents: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/datasets")) {
+        return new Response(JSON.stringify([{ dataset_id: "neuroroute-full", version: "1.0.0", suite: "full", case_count: 20, category_counts: { arithmetic: 5 } }]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v1/benchmarks/sessions?")) {
+        return new Response(JSON.stringify({ sessions: [session] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/1de6d747bddd4482a362acfa71afa0dd")) {
+        return new Response(JSON.stringify(session), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/api/v1/benchmarks/sessions/1de6d747bddd4482a362acfa71afa0dd/results")) {
+        return new Response(JSON.stringify(results), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Benchmark Lab" }));
+
+    expect(await screen.findByText(/5 matched arithmetic cases/i)).toBeInTheDocument();
+    expect(screen.getByText("40% fewer model calls vs fixed baselines")).toBeInTheDocument();
+    expect(screen.getByText("76.3% fewer tokens vs lightweight")).toBeInTheDocument();
+    expect(screen.getByText("92.4% fewer tokens vs advanced")).toBeInTheDocument();
+    expect(screen.getByText("26.4% lower median latency vs lightweight")).toBeInTheDocument();
+    expect(screen.getByText("67.4% lower median latency vs advanced")).toBeInTheDocument();
+  });
 });
