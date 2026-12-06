@@ -421,3 +421,79 @@ def test_p2_zero_division_invalid_input_and_unsupported_modality_halt_cleanly() 
     policy = resolve_failure_recovery_policy("unsupported_modality")
     assert policy.recoverable is False
     assert policy.halt_immediately is True
+
+    import base64
+
+    gif_b64 = base64.b64encode(b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;").decode("ascii")
+    gif_res = client.post(
+        "/api/v1/infer",
+        json={
+            "query": "Describe this animated diagram.",
+            "image_base64": gif_b64,
+            "image_content_type": "image/gif",
+            "max_escalations": 2,
+        },
+    ).json()
+    assert gif_res["execution_status"] == "failed"
+    assert gif_res["error_category"] == "unsupported_modality"
+    assert gif_res["termination_reason_code"] == "unsupported_modality"
+    assert gif_res["escalation_events"] == []
+    assert gif_res["budget_usage"]["http_attempts"] == 0
+
+
+def test_p2_low_confidence_on_advanced_slot_escalates_with_verifier_critique() -> None:
+    seen_synth_prompts: list[str] = []
+    synth_calls = 0
+    verify_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal synth_calls, verify_calls
+        payload = json.loads(request.content.decode("utf-8"))
+        user_text = payload["contents"][-1]["parts"][0]["text"]
+        if "verify whether the candidate answer" in user_text.lower():
+            verify_calls += 1
+            verdict = (
+                "FAIL: Missing concrete circuit-breaker threshold."
+                if verify_calls == 1
+                else "PASS: Circuit-breaker threshold and fallback path addressed."
+            )
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": verdict}]}, "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 14, "candidatesTokenCount": 8, "totalTokenCount": 22}},
+            )
+        synth_calls += 1
+        sys_parts = (payload.get("systemInstruction") or {}).get("parts") or []
+        sys_text = " ".join(part.get("text", "") for part in sys_parts if isinstance(part, dict))
+        seen_synth_prompts.append(f"{sys_text}\n{user_text}")
+        answer = (
+            "Use bounded retries with jitter."
+            if synth_calls == 1
+            else "Use bounded retries with jitter plus an explicit 50% error-rate circuit breaker and cached fallback."
+        )
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": answer}]}, "finishReason": "STOP"}], "usageMetadata": {"promptTokenCount": 18, "candidatesTokenCount": 16, "totalTokenCount": 34}},
+        )
+
+    app = create_app(settings=_gemini_settings(), transport=httpx.MockTransport(handler))
+    res = TestClient(app).post(
+        "/api/v1/infer",
+        json={
+            "query": "Design a fault-tolerant distributed inference gateway architecture comparing circuit breaking, bounded escalation, and failover.",
+            "optimization_preference": "reliability",
+            "max_escalations": 2,
+        },
+    ).json()
+
+    assert res["execution_status"] == "completed"
+    assert res["assurance_state"] == "unverified"
+    assert any(
+        check["check_type"] == "heuristic_model" and check["passed"] is True
+        for check in res["verification_results"]
+    )
+    assert len(res["escalation_events"]) == 1
+    assert res["escalation_events"][0]["succeeded"] is True
+    assert "verifier" in (res["escalation_events"][0]["new_strategy"] or "").lower()
+    assert len(seen_synth_prompts) == 2
+    assert "address prior verification critique" in seen_synth_prompts[1].lower()
+    assert "circuit-breaker threshold" in seen_synth_prompts[1].lower()

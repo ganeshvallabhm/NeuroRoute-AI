@@ -44,6 +44,7 @@ UNSEEN_NL_QUERIES = [
     ("Calculate the average of 10, 20, 30 and 40", "25"),
     ("Square root of 225", "15"),
     ("1,200 plus 3,800", "5000"),
+    ("2,500 * 4 - 500", "9500"),
     ("Find the product of 6, 7 and 10", "420"),
 ]
 
@@ -110,6 +111,7 @@ def test_p4_unseen_heldout_nl_arithmetic_offload(
         "2026-12-06",
         "Call 555-123-4567",
         "ID ABC-123-456",
+        "Order ID INV-2026-8841",
     ],
 )
 def test_p4_ambiguous_doc_prose_and_malicious_queries_rejected_from_pure_shortcut(query: str) -> None:
@@ -125,5 +127,5 @@ def test_p4_ambiguous_doc_prose_and_malicious_queries_rejected_from_pure_shortcu
     assert analysis.extracted_math_expression is None or any(
         n.component_id.startswith(("model.", "tool.tfidf_retriever")) for n in graph.nodes
     )
-    if any(tok in query for tok in ("__import__", "eval(", "2026-12-06", "555-123-4567", "ABC-123-456", "difference between", "$50", "it by", "that by")):
+    if any(tok in query for tok in ("__import__", "eval(", "2026-12-06", "555-123-4567", "ABC-123-456", "INV-2026-8841", "difference between", "$50", "it by", "that by")):
         assert analysis.extracted_math_expression is None
