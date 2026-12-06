@@ -245,3 +245,163 @@ def test_p6_offline_mocked_v2_comparison_and_11_metrics(tmp_path) -> None:
     assert metrics.model_calls is not None and metrics.model_calls_saved_vs_advanced is not None
     assert set(metrics.category_accuracy.keys()) == set(UPGRADED_V2_CATEGORIES)
     assert metrics.mean_latency_ms is not None and metrics.p95_latency_ms is not None
+    assert set(metrics.evaluation_mode_breakdown.keys()) == {
+        "deterministic_offline",
+        "mocked_fault_injection",
+        "live_or_mocked",
+    }
+
+
+def test_p11_v2_fairness_modes_and_quota_live_plans_make_zero_calls(tmp_path) -> None:
+    provider_calls = 0
+
+    def fail_if_called(_req: httpx.Request) -> httpx.Response:
+        nonlocal provider_calls
+        provider_calls += 1
+        return httpx.Response(500)
+
+    settings = _offline_settings()
+    settings.neuroroute_benchmark_database_url = f"sqlite:///{tmp_path / 'p11_plans.db'}"
+    app = create_app(settings=settings, transport=httpx.MockTransport(fail_if_called))
+    client = TestClient(app)
+
+    meta = client.get("/api/v1/benchmarks/v2/dataset").json()
+    assert meta["evaluation_mode_counts"] == {
+        "deterministic_offline": 6,
+        "mocked_fault_injection": 2,
+        "live_or_mocked": 14,
+    }
+    assert meta["category_evaluation_modes"]["truncation_recovery_budget"] == "mocked_fault_injection"
+
+    plans_res = client.get("/api/v1/benchmarks/v2/live-plans").json()
+    assert plans_res["zero_live_calls_made"] is True
+    assert plans_res["requires_explicit_owner_approval"] is True
+    plans = {p["plan_id"]: p for p in plans_res["plans"]}
+    assert plans["plan_a_minimal_smoke"]["excluded_fault_injection_cases"] == ["v2-trunc-001", "v2-trunc-002"]
+    assert plans["plan_a_minimal_smoke"]["recommended"] is True
+    assert plans["plan_a_minimal_smoke"]["hard_max_external_attempts"] == 10
+    assert plans["plan_a_minimal_smoke"]["estimated_external_attempts"] <= 10
+    assert plans["plan_b_matched_comparison"]["hard_max_external_attempts"] == 30
+    assert plans["plan_b_matched_comparison"]["estimated_external_attempts"] <= 30
+    assert plans["plan_c_extended_sweep"]["hard_max_external_attempts"] == 60
+    assert plans["plan_c_extended_sweep"]["estimated_external_attempts"] <= 60
+    ev = client.get("/api/v1/benchmarks/v2/evidence").json()
+    assert ev["status"] == "not_run_yet"
+    assert ev["live_evaluation_pending"] is True
+    assert provider_calls == 0
+
+
+def test_p11_v2_bounded_runner_deterministic_and_approval_gate(tmp_path) -> None:
+    provider_calls = 0
+
+    def fail_if_called(_req: httpx.Request) -> httpx.Response:
+        nonlocal provider_calls
+        provider_calls += 1
+        return httpx.Response(500)
+
+    settings = _offline_settings()
+    settings.neuroroute_benchmark_database_url = f"sqlite:///{tmp_path / 'p11_det.db'}"
+    app = create_app(settings=settings, transport=httpx.MockTransport(fail_if_called))
+    client = TestClient(app)
+
+    # Live run rejected cleanly without owner_approved=true
+    blocked = client.post(
+        "/api/v1/benchmarks/v2/run",
+        json={
+            "mode": "live_approved",
+            "owner_approved": False,
+            "plan_id": "plan_a_minimal_smoke",
+            "hard_max_external_calls": 10,
+        },
+    )
+    assert blocked.status_code == 400
+    assert provider_calls == 0
+
+    # Non-deterministic case rejected in deterministic_only mode
+    bad_case = client.post(
+        "/api/v1/benchmarks/v2/run",
+        json={"mode": "deterministic_only", "case_ids": ["v2-fact-001"]},
+    )
+    assert bad_case.status_code == 400
+
+    # Deterministic offline subset runs all 6 zero-call cases cleanly
+    det_res = client.post(
+        "/api/v1/benchmarks/v2/run",
+        json={"mode": "deterministic_only", "plan_id": "deterministic_subset"},
+    )
+    assert det_res.status_code == 200
+    body = det_res.json()
+    assert body["status"] == "completed"
+    assert body["used_external_calls"] == 0
+    assert body["used_http_attempts"] == 0
+    assert body["pipeline_metrics"]["adaptive"]["overall_pass_rate"] == 1.0
+    assert [c["evaluation_mode"] for c in body["cohorts"]] == ["deterministic_offline"]
+    assert provider_calls == 0
+
+
+def test_p11_v2_bounded_runner_caps_calls_and_aborts_on_429(tmp_path) -> None:
+    call_count = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        if call_count >= 2:
+            return httpx.Response(429, json={"error": {"message": "Quota exceeded"}})
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Lisbon"}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 12, "candidatesTokenCount": 2, "totalTokenCount": 14},
+            },
+        )
+
+    settings = _offline_settings()
+    settings.neuroroute_benchmark_database_url = f"sqlite:///{tmp_path / 'p11_cap.db'}"
+    app = create_app(settings=settings, transport=httpx.MockTransport(handler))
+    client = TestClient(app)
+
+    # Immediate abort on HTTP 429
+    abort_res = client.post(
+        "/api/v1/benchmarks/v2/run",
+        json={
+            "mode": "mocked_transport",
+            "plan_id": "plan_a_minimal_smoke",
+            "pipelines": ["adaptive"],
+            "hard_max_external_calls": 10,
+            "stop_on_429": True,
+        },
+    ).json()
+    assert abort_res["status"] == "halted_429_rate_limited"
+    assert abort_res["halted_reason"] == "rate_limited_429"
+    assert call_count == 2
+    assert abort_res["total_pairs_executed"] < abort_res["total_pairs_planned"]
+
+    # Hard cap stops remaining calls once cap reached
+    call_count = 0
+
+    def ok_handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal call_count
+        call_count += 1
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "Lisbon"}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 2, "totalTokenCount": 12},
+            },
+        )
+
+    app_cap = create_app(settings=settings, transport=httpx.MockTransport(ok_handler))
+    cap_res = TestClient(app_cap).post(
+        "/api/v1/benchmarks/v2/run",
+        json={
+            "mode": "mocked_transport",
+            "plan_id": "plan_b_matched_comparison",
+            "pipelines": ["fixed_advanced", "adaptive"],
+            "hard_max_external_calls": 3,
+            "stop_on_429": True,
+        },
+    ).json()
+    assert cap_res["status"] == "partial_budget_stopped"
+    assert cap_res["halted_reason"] == "hard_max_external_calls_reached"
+    assert cap_res["used_external_calls"] <= 3
+    assert call_count <= 3

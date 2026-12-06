@@ -45,6 +45,22 @@ UPGRADED_V2_CATEGORIES: tuple[UpgradedCategory, ...] = (
     "ambiguous_prompt_rejection",
 )
 
+EvaluationMode = Literal["deterministic_offline", "mocked_fault_injection", "live_or_mocked"]
+
+CATEGORY_EVALUATION_MODE: dict[UpgradedCategory, EvaluationMode] = {
+    "deterministic_symbolic_math": "deterministic_offline",
+    "deterministic_nl_arithmetic": "deterministic_offline",
+    "error_budget_exhaustion": "deterministic_offline",
+    "truncation_recovery_budget": "mocked_fault_injection",
+    "simple_factual_qa": "live_or_mocked",
+    "document_grounded_qa": "live_or_mocked",
+    "missing_evidence_abstention": "live_or_mocked",
+    "compound_multitool_reasoning": "live_or_mocked",
+    "strict_json_output": "live_or_mocked",
+    "vision_image_analysis": "live_or_mocked",
+    "ambiguous_prompt_rejection": "live_or_mocked",
+}
+
 _V2_PATH = Path(__file__).resolve().parents[2] / "benchmarks" / "v2" / "upgraded_v2.json"
 
 
@@ -69,9 +85,17 @@ class UpgradedBenchmarkCase(BaseModel):
     expect_truncation_recovery: bool = False
     override_max_model_calls: int | None = Field(default=None, ge=0, le=20)
     expect_status: str | None = None
+    evaluation_mode: EvaluationMode | None = None
 
     @model_validator(mode="after")
     def validate_case(self) -> UpgradedBenchmarkCase:
+        expected_mode = CATEGORY_EVALUATION_MODE[self.category]
+        if self.evaluation_mode is None:
+            self.evaluation_mode = expected_mode
+        elif self.evaluation_mode != expected_mode:
+            raise ValueError(
+                f"evaluation_mode '{self.evaluation_mode}' does not match category '{self.category}' ({expected_mode})"
+            )
         if self.numeric_answer is not None:
             try:
                 num = Decimal(self.numeric_answer.replace(",", ""))
@@ -118,6 +142,8 @@ class UpgradedDatasetSummary(BaseModel):
     suite: Literal["upgraded_v2"] = "upgraded_v2"
     case_count: int
     category_counts: dict[str, int]
+    evaluation_mode_counts: dict[str, int]
+    category_evaluation_modes: dict[str, EvaluationMode]
     preserves_v1_suites: bool = True
 
 
@@ -155,6 +181,7 @@ class UpgradedCaseObservation(BaseModel):
 
     case_id: str
     category: UpgradedCategory
+    evaluation_mode: EvaluationMode | None = None
     pipeline: Literal["fixed_lightweight", "fixed_advanced", "adaptive"]
     execution_status: str
     answer: str | None
@@ -200,6 +227,7 @@ class UpgradedBenchmarkMetrics(BaseModel):
     cost_coverage: float | None
     unsupported_count: int
     outage_count: int
+    evaluation_mode_breakdown: dict[str, dict[str, float | int | None]] = Field(default_factory=dict)
 
 
 def load_v2_dataset() -> UpgradedBenchmarkDataset:
@@ -496,6 +524,19 @@ def summarize_v2_observations(
         else None
     )
 
+    by_mode: dict[str, list[UpgradedCaseObservation]] = {}
+    for obs in observations:
+        mode = obs.evaluation_mode or CATEGORY_EVALUATION_MODE[obs.category]
+        by_mode.setdefault(mode, []).append(obs)
+    evaluation_mode_breakdown: dict[str, dict[str, float | int | None]] = {}
+    for mode, items in by_mode.items():
+        mode_calls_known = all(item.model_calls is not None for item in items)
+        evaluation_mode_breakdown[mode] = {
+            "case_count": len(items),
+            "pass_rate": round(sum(1 for item in items if item.correct) / len(items), 4),
+            "model_calls": sum(item.model_calls or 0 for item in items) if mode_calls_known else None,
+        }
+
     return UpgradedBenchmarkMetrics(
         pipeline=pipeline,
         case_count=count,
@@ -518,4 +559,5 @@ def summarize_v2_observations(
         cost_coverage=cost_coverage,
         unsupported_count=sum(1 for obs in observations if obs.unsupported),
         outage_count=sum(1 for obs in observations if obs.outage),
+        evaluation_mode_breakdown=evaluation_mode_breakdown,
     )

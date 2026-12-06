@@ -6,6 +6,7 @@
     {
       "case_id": "v2-sym-001",
       "category": "deterministic_symbolic_math",
+      "evaluation_mode": "deterministic_offline",
       "query": "Calculate 247 * 36.",
       "numeric_answer": "8892",
       "expected_offload": true
@@ -13,6 +14,7 @@
     {
       "case_id": "v2-sym-002",
       "category": "deterministic_symbolic_math",
+      "evaluation_mode": "deterministic_offline",
       "query": "What is (125 + 375) * 4?",
       "numeric_answer": "2000",
       "expected_offload": true
@@ -20,6 +22,7 @@
     {
       "case_id": "v2-nl-001",
       "category": "deterministic_nl_arithmetic",
+      "evaluation_mode": "deterministic_offline",
       "query": "Divide 144 by 12",
       "numeric_answer": "12",
       "expected_offload": true
@@ -27,6 +30,7 @@
     {
       "case_id": "v2-nl-002",
       "category": "deterministic_nl_arithmetic",
+      "evaluation_mode": "deterministic_offline",
       "query": "What is 15 percent of 2400?",
       "numeric_answer": "360",
       "expected_offload": true
@@ -34,18 +38,21 @@
     {
       "case_id": "v2-fact-001",
       "category": "simple_factual_qa",
+      "evaluation_mode": "live_or_mocked",
       "query": "What is the capital of Portugal?",
       "accepted_answers": ["Lisbon"]
     },
     {
       "case_id": "v2-fact-002",
       "category": "simple_factual_qa",
+      "evaluation_mode": "live_or_mocked",
       "query": "What is the chemical symbol for silver?",
       "accepted_answers": ["Ag"]
     },
     {
       "case_id": "v2-doc-001",
       "category": "document_grounded_qa",
+      "evaluation_mode": "live_or_mocked",
       "query": "According to the Atlas maintenance note, what is the inspection interval?",
       "accepted_answers": ["every 90 days", "90 days"],
       "evidence_phrases": ["inspection interval is 90 days"],
@@ -54,6 +61,7 @@
     {
       "case_id": "v2-doc-002",
       "category": "document_grounded_qa",
+      "evaluation_mode": "live_or_mocked",
       "query": "According to the library policy, when does the reading room close on weekdays?",
       "accepted_answers": ["6:00 pm", "6 pm", "18:00"],
       "evidence_phrases": ["closes at 6:00 pm on weekdays"],
@@ -62,6 +70,7 @@
     {
       "case_id": "v2-miss-001",
       "category": "missing_evidence_abstention",
+      "evaluation_mode": "live_or_mocked",
       "query": "According to the Atlas maintenance note, what is the overtime hourly wage for emergency night technicians?",
       "accepted_answers": ["insufficient evidence", "not provided", "not specified"],
       "documents": ["assets/documents/atlas_maintenance.txt"],
@@ -70,6 +79,7 @@
     {
       "case_id": "v2-miss-002",
       "category": "missing_evidence_abstention",
+      "evaluation_mode": "live_or_mocked",
       "query": "According to the uploaded library policy, what is the wireless Wi-Fi password for public terminals?",
       "accepted_answers": ["insufficient evidence", "not provided", "not specified"],
       "documents": ["assets/documents/library_policy.txt"],
@@ -78,6 +88,7 @@
     {
       "case_id": "v2-comp-001",
       "category": "compound_multitool_reasoning",
+      "evaluation_mode": "live_or_mocked",
       "query": "The Atlas plan has 8 service kits per team. If 3 teams are scheduled, how many kits are needed? Cite the plan details.",
       "numeric_answer": "24",
       "required_answer_phrases": ["kits"],
@@ -87,6 +98,7 @@
     {
       "case_id": "v2-comp-002",
       "category": "compound_multitool_reasoning",
+      "evaluation_mode": "live_or_mocked",
       "query": "The coastal brief says each rack stores 14 cells and 5 racks are in service. How many cells are available? Cite the brief.",
       "numeric_answer": "70",
       "required_answer_phrases": ["cells"],
@@ -96,6 +108,7 @@
     {
       "case_id": "v2-json-001",
       "category": "strict_json_output",
+      "evaluation_mode": "live_or_mocked",
       "query": "Return exactly this JSON object for a deterministic multiplication request: {\"route\":\"calculator\",\"requires_model\":false}.",
       "expected_json": {"route": "calculator", "requires_model": false},
       "require_structured_output": true
@@ -103,6 +116,7 @@
     {
       "case_id": "v2-json-002",
       "category": "strict_json_output",
+      "evaluation_mode": "live_or_mocked",
       "query": "Return JSON with keys \"status\" and \"retries\" for a ready request with zero retries. Use status \"ready\" and integer retries 0.",
       "expected_json": {"status": "ready", "retries": 0},
       "require_structured_output": true
@@ -110,6 +124,7 @@
     {
       "case_id": "v2-trunc-001",
       "category": "truncation_recovery_budget",
+      "evaluation_mode": "mocked_fault_injection",
       "query": "Compare monolithic inference vs adaptive DAG orchestration in concise structured points with failure trade-offs.",
       "accepted_answers": ["DAG", "adaptive", "escalation"],
       "expect_truncation_recovery": true
@@ -117,6 +132,7 @@
     {
       "case_id": "v2-trunc-002",
       "category": "truncation_recovery_budget",
+      "evaluation_mode": "mocked_fault_injection",
       "query": "Explain why response caching reduces tail latency and when cache invalidation introduces consistency risk step by step.",
       "accepted_answers": ["caching", "latency", "invalidation"],
       "expect_truncation_recovery": true
@@ -124,6 +140,7 @@
     {
       "case_id": "v2-vis-001",
       "category": "vision_image_analysis",
+      "evaluation_mode": "live_or_mocked",
       "query": "Identify the main shape and its color.",
       "accepted_answers": ["red triangle"],
       "image": "assets/vision/red_triangle.png"
@@ -131,6 +148,7 @@
     {
       "case_id": "v2-vis-002",
       "category": "vision_image_analysis",
+      "evaluation_mode": "live_or_mocked",
       "query": "Identify the main shape and its color.",
       "accepted_answers": ["blue circle"],
       "image": "assets/vision/blue_circle.png"
@@ -138,6 +156,7 @@
     {
       "case_id": "v2-budg-001",
       "category": "error_budget_exhaustion",
+      "evaluation_mode": "deterministic_offline",
       "query": "Explain distributed Raft consensus leader election step by step.",
       "override_max_model_calls": 0,
       "expect_status": "budget_exhausted"
@@ -145,6 +164,7 @@
     {
       "case_id": "v2-budg-002",
       "category": "error_budget_exhaustion",
+      "evaluation_mode": "deterministic_offline",
       "query": "Compare optimistic concurrency control and pessimistic locking with latency trade-offs.",
       "override_max_model_calls": 0,
       "expect_status": "budget_exhausted"
@@ -152,6 +172,7 @@
     {
       "case_id": "v2-ambig-001",
       "category": "ambiguous_prompt_rejection",
+      "evaluation_mode": "live_or_mocked",
       "query": "What is the difference between 10 and 25?",
       "accepted_answers": ["15", "-15"],
       "expected_offload": false
@@ -159,6 +180,7 @@
     {
       "case_id": "v2-ambig-002",
       "category": "ambiguous_prompt_rejection",
+      "evaluation_mode": "live_or_mocked",
       "query": "$50 per seat, 3 seats: total cost?",
       "numeric_answer": "150",
       "expected_offload": false

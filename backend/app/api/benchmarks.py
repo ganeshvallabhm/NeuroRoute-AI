@@ -4,8 +4,9 @@ import json
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
-from app.api.dependencies import get_adapter_registry, get_benchmark_runner
+from app.api.dependencies import get_adapter_registry, get_app_settings, get_benchmark_runner
 from app.adapters.registry import AdapterRegistry
+from app.core.config import Settings
 from app.benchmark.schemas import (
     BenchmarkConfiguration,
     BenchmarkDatasetSummary,
@@ -22,10 +23,20 @@ from app.benchmark.service import (
     BenchmarkStateError,
 )
 from app.benchmark.v2 import (
+    CATEGORY_EVALUATION_MODE,
     UpgradedDatasetSummary,
     UpgradedDryRunResponse,
     dry_run_v2_plan,
     load_v2_dataset,
+)
+from app.benchmark.v2_runner import (
+    UpgradedEvidenceStatusResponse,
+    UpgradedLiveExecutionPlansResponse,
+    UpgradedRunRequest,
+    UpgradedRunResponse,
+    build_v2_live_execution_plans,
+    load_latest_v2_evidence,
+    run_v2_bounded_benchmark,
 )
 from collections import Counter
 from typing import Literal
@@ -187,6 +198,13 @@ async def get_v2_benchmark_dataset() -> UpgradedDatasetSummary:
         suite=dataset.suite,
         case_count=len(dataset.cases),
         category_counts=dict(Counter(case.category for case in dataset.cases)),
+        evaluation_mode_counts=dict(
+            Counter(
+                case.evaluation_mode or CATEGORY_EVALUATION_MODE[case.category]
+                for case in dataset.cases
+            )
+        ),
+        category_evaluation_modes=dict(CATEGORY_EVALUATION_MODE),
         preserves_v1_suites=True,
     )
 
@@ -203,3 +221,37 @@ async def dry_run_v2_benchmark(
         adapter_registry=adapter_registry,
         optimization_preference=optimization_preference,
     )
+
+
+@router.get("/v2/live-plans", response_model=UpgradedLiveExecutionPlansResponse)
+async def get_v2_live_execution_plans(
+    adapter_registry: AdapterRegistry = Depends(get_adapter_registry),
+) -> UpgradedLiveExecutionPlansResponse:
+    """Return Plan A/B/C quota-conscious live evaluation proposals (0 external calls)."""
+    return build_v2_live_execution_plans(adapter_registry=adapter_registry)
+
+
+@router.get("/v2/evidence", response_model=UpgradedEvidenceStatusResponse)
+async def get_v2_latest_evidence() -> UpgradedEvidenceStatusResponse:
+    """Return the latest persisted V2 evidence artifact or honest pending state."""
+    return load_latest_v2_evidence()
+
+
+@router.post("/v2/run", response_model=UpgradedRunResponse)
+async def run_v2_benchmark(
+    payload: UpgradedRunRequest,
+    adapter_registry: AdapterRegistry = Depends(get_adapter_registry),
+    settings: Settings = Depends(get_app_settings),
+) -> UpgradedRunResponse:
+    """Execute a strictly bounded upgraded_v2 subset (live runs require owner_approved=true)."""
+    try:
+        return await run_v2_bounded_benchmark(
+            request=payload,
+            adapter_registry=adapter_registry,
+            settings=settings,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
