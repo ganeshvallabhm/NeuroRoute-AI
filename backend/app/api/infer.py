@@ -8,13 +8,14 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_orchestrator, get_routing_optimizer, get_session_factory
 from app.db.models import WorkflowRunDetail
-from app.engine.optimizer import RoutingOptimizer
+from app.engine.optimizer import RoutingOptimizer, run_isolated_optimizer_evaluation
 from app.engine.orchestrator import AdaptiveInferenceOrchestrator
 from app.schemas.infer import (
     FeedbackRequest,
     FeedbackResponse,
     InferRequest,
     InferResponse,
+    OptimizerEvaluationResponse,
     RoutingPolicyResponse,
 )
 from sqlalchemy.orm import Session, sessionmaker
@@ -95,8 +96,25 @@ async def submit_feedback(
 async def get_routing_policy(
     optimizer: RoutingOptimizer = Depends(get_routing_optimizer),
 ) -> RoutingPolicyResponse:
-    """Return aggregated per-capability/component feedback statistics and threshold eligibility."""
+    """Return aggregated per-capability/component feedback statistics and policy audit history."""
     return RoutingPolicyResponse(
         min_sample_threshold=optimizer.min_sample_threshold,
+        switch_margin_threshold=optimizer.switch_margin,
+        correctness_floor=optimizer.correctness_floor,
         stats=optimizer.list_policy_stats(),
+        audit_history=optimizer.list_audit_history(),
+    )
+
+
+@router.post(
+    "/routing/simulate-evaluation",
+    response_model=OptimizerEvaluationResponse,
+    summary="Run isolated 6-step optimizer lifecycle simulation without mutating production DB",
+)
+async def simulate_optimizer_evaluation(
+    optimizer: RoutingOptimizer = Depends(get_routing_optimizer),
+) -> OptimizerEvaluationResponse:
+    """Execute controlled synthetic feedback lifecycle in an isolated in-memory SQLite database."""
+    return run_isolated_optimizer_evaluation(
+        min_sample_threshold=optimizer.min_sample_threshold,
     )

@@ -254,8 +254,58 @@ class RoutingPolicyStatDTO(BaseModel):
     eligible_for_routing: bool
 
 
+class PolicyAuditEntryDTO(BaseModel):
+    """Audit record documenting a historical routing policy change or stability retention."""
+
+    capability_key: str
+    preference: OptimizationPreference
+    previous_component: str
+    selected_component: str
+    score_margin: float | None = None
+    reason: str
+    recorded_at: datetime
+
+
+class OptimizerEvaluationStepDTO(BaseModel):
+    """Single step from the isolated 6-step optimizer lifecycle evaluation."""
+
+    step: int
+    title: str
+    capability_key: str
+    selected_component: str
+    expected_component: str
+    passed: bool
+    details: str
+    correctness_rate_before: float | None = None
+    correctness_rate_after: float | None = None
+
+
+class OptimizerEvaluationResponse(BaseModel):
+    """Result of running the 6-step feedback optimization evaluation in an isolated temp DB."""
+
+    is_simulated: bool = True
+    environment: str = "isolated_in_memory_sqlite"
+    production_db_mutated: bool = False
+    model_api_calls_made: int = 0
+    methodology_note: str
+    min_sample_threshold: int
+    switch_margin_threshold: float
+    correctness_floor: float
+    before_selected_component: str
+    after_selected_component: str
+    before_correctness_rate: float
+    after_correctness_rate: float
+    steps: list[OptimizerEvaluationStepDTO]
+    policy_audit_history: list[PolicyAuditEntryDTO]
+    final_stats: list[RoutingPolicyStatDTO]
+    limitations: list[str]
+
+
 class RoutingPolicyResponse(BaseModel):
-    """Current historical routing optimizer statistics and minimum sample threshold."""
+    """Current historical routing optimizer statistics, policy thresholds, and audit log."""
 
     min_sample_threshold: int
+    switch_margin_threshold: float = 0.08
+    correctness_floor: float = 0.55
     stats: list[RoutingPolicyStatDTO]
+    audit_history: list[PolicyAuditEntryDTO] = Field(default_factory=list)

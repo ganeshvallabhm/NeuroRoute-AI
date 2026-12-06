@@ -6,11 +6,13 @@ import {
   fetchRoutingPolicy,
   isRequestAbortError,
   isRequestTimeoutError,
+  simulateOptimizerEvaluation,
   testModelConnectivity,
   type ComponentsResponse,
   type ConnectivityResult,
   type ModelsStatusResponse,
   type ModelSlotName,
+  type OptimizerEvaluationResponse,
   type RoutingPolicyResponse,
 } from "../lib/api";
 import { InlineNotice, MetricTile, PageIntro, Panel, StatePill } from "../components/ui";
@@ -23,6 +25,8 @@ export function ModelsPage(): ReactElement {
   const [probeMessage, setProbeMessage] = useState<string | null>(null);
   const [probeResults, setProbeResults] = useState<Partial<Record<ModelSlotName, ConnectivityResult>>>({});
   const [probing, setProbing] = useState(false);
+  const [simulation, setSimulation] = useState<OptimizerEvaluationResponse | null>(null);
+  const [simulating, setSimulating] = useState(false);
   const probeController = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -250,8 +254,31 @@ export function ModelsPage(): ReactElement {
       </Panel>
 
       <Panel
-        title="Routing policy statistics"
-        subtitle={`Minimum evidence threshold: ${policy?.min_sample_threshold ?? "Unknown"} samples per (complexity_band, component_id)`}
+        title="Routing Intelligence & policy statistics"
+        subtitle={`Min samples: ${policy?.min_sample_threshold ?? 5} · Stability margin: ${policy?.switch_margin_threshold ?? 0.08} · Correctness floor: ${policy?.correctness_floor ?? 0.55}`}
+        action={
+          <button
+            className="btn-secondary btn-sm"
+            type="button"
+            disabled={simulating}
+            onClick={() => {
+              setSimulating(true);
+              simulateOptimizerEvaluation()
+                .then((res) => {
+                  setSimulation(res);
+                  setError(null);
+                })
+                .catch((err) => {
+                  if (!isRequestAbortError(err)) {
+                    setError(err instanceof Error ? err.message : "Optimizer simulation failed.");
+                  }
+                })
+                .finally(() => setSimulating(false));
+            }}
+          >
+            {simulating ? "Running isolated evaluation…" : "Run 6-Step Evaluation (Temp DB · 0 API calls)"}
+          </button>
+        }
       >
         {policy?.stats.length ? (
           <div className="table-scroll">
@@ -286,13 +313,55 @@ export function ModelsPage(): ReactElement {
           </div>
         ) : (
           <div className="empty-state">
-            <h3>No labeled feedback collected yet</h3>
+            <h3>No labeled feedback collected in live database yet</h3>
             <p>
-              Historical cross-run adaptation requires at least {policy?.min_sample_threshold ?? 5} labeled runs per
-              complexity band. Current local runs rely strictly on rule/preference defaults.
+              Cross-run adaptation requires at least {policy?.min_sample_threshold ?? 5} labeled runs per band with a{" "}
+              {policy?.switch_margin_threshold ?? 0.08} utility margin and stays conservative on cold-start or noisy
+              splits. Use the isolated simulation button above to inspect the full 6-step adaptation lifecycle without
+              mutating production SQLite or calling external providers.
             </p>
           </div>
         )}
+
+        {simulation ? (
+          <div style={{ marginTop: "1rem", borderTop: "1px solid var(--border-subtle, #273244)", paddingTop: "1rem" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center", marginBottom: "0.75rem" }}>
+              <span className="badge-tag badge-tag--teal">SIMULATED TEMP DB (0 API calls)</span>
+              <span className="badge-tag badge-tag--indigo">Production DB mutated: No</span>
+              <span className="mono" style={{ fontSize: "0.85rem" }}>
+                {simulation.before_selected_component} ({Math.round(simulation.before_correctness_rate * 100)}%) →{" "}
+                {simulation.after_selected_component} ({Math.round(simulation.after_correctness_rate * 100)}%)
+              </span>
+            </div>
+            <p style={{ fontSize: "0.875rem", marginBottom: "0.75rem" }}>{simulation.methodology_note}</p>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Step</th>
+                    <th>Stage</th>
+                    <th>Band</th>
+                    <th>Selected</th>
+                    <th>Result</th>
+                    <th>Observed behavior</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {simulation.steps.map((step) => (
+                    <tr key={step.step}>
+                      <td className="mono">{step.step}</td>
+                      <td><strong>{step.title}</strong></td>
+                      <td><code>{step.capability_key}</code></td>
+                      <td><code>{step.selected_component}</code></td>
+                      <td><StatePill state={step.passed ? "completed" : "failed"} /></td>
+                      <td style={{ fontSize: "0.85rem" }}>{step.details}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
       </Panel>
     </div>
   );

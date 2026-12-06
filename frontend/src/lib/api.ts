@@ -377,13 +377,66 @@ export interface RoutingPolicyStatDTO {
   eligible_for_routing: boolean;
 }
 
+export interface PolicyAuditEntryDTO {
+  capability_key: string;
+  preference: string;
+  previous_component: string;
+  selected_component: string;
+  score_margin: number | null;
+  reason: string;
+  recorded_at: string;
+}
+
+export interface OptimizerEvaluationStepDTO {
+  step: number;
+  title: string;
+  capability_key: string;
+  selected_component: string;
+  expected_component: string;
+  passed: boolean;
+  details: string;
+  correctness_rate_before: number | null;
+  correctness_rate_after: number | null;
+}
+
+export interface OptimizerEvaluationResponse {
+  is_simulated: boolean;
+  environment: string;
+  production_db_mutated: boolean;
+  model_api_calls_made: number;
+  methodology_note: string;
+  min_sample_threshold: number;
+  switch_margin_threshold: number;
+  correctness_floor: number;
+  before_selected_component: string;
+  after_selected_component: string;
+  before_correctness_rate: number;
+  after_correctness_rate: number;
+  steps: OptimizerEvaluationStepDTO[];
+  policy_audit_history: PolicyAuditEntryDTO[];
+  final_stats: RoutingPolicyStatDTO[];
+  limitations: string[];
+}
+
 export interface RoutingPolicyResponse {
   min_sample_threshold: number;
+  switch_margin_threshold?: number;
+  correctness_floor?: number;
   stats: RoutingPolicyStatDTO[];
+  audit_history?: PolicyAuditEntryDTO[];
 }
 
 export function fetchComponents(signal?: AbortSignal): Promise<ComponentsResponse> {
   return requestJson<ComponentsResponse>("/api/v1/components", { method: "GET", signal });
+}
+
+export function simulateOptimizerEvaluation(
+  signal?: AbortSignal,
+): Promise<OptimizerEvaluationResponse> {
+  return requestJson<OptimizerEvaluationResponse>("/api/v1/routing/simulate-evaluation", {
+    method: "POST",
+    signal,
+  });
 }
 
 export function fetchTelemetryRuns(limit = 50, signal?: AbortSignal): Promise<TelemetryRunsResponse> {

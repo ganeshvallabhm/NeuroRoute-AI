@@ -1231,4 +1231,63 @@ describe("NeuroRoute premium frontend", () => {
     expect(await screen.findByText("cancelled")).toBeInTheDocument();
     expect(screen.queryByText("pending")).not.toBeInTheDocument();
   });
+
+  it("runs isolated 6-step routing intelligence simulation on Model Registry page", async () => {
+    const fetch = mockBaseFetch();
+    const baseImpl = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/routing/simulate-evaluation")) {
+        return new Response(
+          JSON.stringify({
+            is_simulated: true,
+            environment: "isolated_in_memory_sqlite",
+            production_db_mutated: false,
+            model_api_calls_made: 0,
+            methodology_note: "Controlled 6-step simulated feedback lifecycle in isolated SQLite.",
+            min_sample_threshold: 5,
+            switch_margin_threshold: 0.08,
+            correctness_floor: 0.55,
+            before_selected_component: "model.lightweight",
+            after_selected_component: "model.advanced",
+            before_correctness_rate: 0.0,
+            after_correctness_rate: 0.8571,
+            steps: [
+              {
+                step: 1,
+                title: "Initial conservative default",
+                capability_key: "standard_reasoning",
+                selected_component: "model.lightweight",
+                expected_component: "model.lightweight",
+                passed: true,
+                details: "0 samples retained default.",
+              },
+              {
+                step: 3,
+                title: "Threshold & margin triggered adaptation",
+                capability_key: "standard_reasoning",
+                selected_component: "model.advanced",
+                expected_component: "model.advanced",
+                passed: true,
+                details: "Switched after 12 labeled samples.",
+              },
+            ],
+            policy_audit_history: [],
+            final_stats: [],
+            limitations: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return baseImpl(input, init);
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Model Registry" }));
+    const simButton = await screen.findByRole("button", { name: /Run 6-Step Evaluation/i });
+    fireEvent.click(simButton);
+
+    expect(await screen.findByText(/SIMULATED TEMP DB \(0 API calls\)/i)).toBeInTheDocument();
+    expect(screen.getByText("Threshold & margin triggered adaptation")).toBeInTheDocument();
+  });
 });
