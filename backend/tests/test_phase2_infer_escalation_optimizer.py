@@ -552,3 +552,27 @@ def test_phase6a_deduplicates_chunks_and_distinguishes_optimization_modes() -> N
     )
     assert composed["prompt"].count("Duplicate passage alpha.") == 1
     assert "Distinct passage beta." in composed["prompt"]
+
+
+def test_infer_rejects_empty_and_whitespace_queries_without_invoking_provider() -> None:
+    provider_calls = 0
+
+    def spy_handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal provider_calls
+        provider_calls += 1
+        return httpx.Response(200, json={"candidates": []})
+
+    app = create_app(settings=_gemini_settings(), transport=httpx.MockTransport(spy_handler))
+    client = TestClient(app)
+
+    for blank_query in ("", " ", "   ", "\t\n ", "\r\n\t "):
+        resp = client.post("/api/v1/infer", json={"query": blank_query})
+        assert resp.status_code == 422
+
+    assert provider_calls == 0
+
+    valid_math = client.post("/api/v1/infer", json={"query": "Calculate 247 * 36"})
+    assert valid_math.status_code == 200
+    assert valid_math.json()["final_answer"] == "8892"
+    assert valid_math.json()["model_calls"] == 0
+    assert provider_calls == 0

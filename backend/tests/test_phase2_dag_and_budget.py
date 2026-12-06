@@ -22,12 +22,15 @@ def _app():
 
 
 def test_infer_request_schema_validation() -> None:
-    with pytest.raises(ValidationError):
-        InferRequest(query="")
+    for invalid_query in ("", " ", "   ", "\t\n  ", "\r\n\t"):
+        with pytest.raises(ValidationError):
+            InferRequest(query=invalid_query)
     with pytest.raises(ValidationError):
         InferRequest(query="hi", max_model_calls=99)
     req = InferRequest(query="What is 2+2?", optimization_preference="speed")
     assert req.optimization_preference == "speed"
+    math_req = InferRequest(query="Calculate 247 * 36")
+    assert math_req.query == "Calculate 247 * 36"
 
 
 def test_dynamic_graph_composition_and_compound_planning() -> None:

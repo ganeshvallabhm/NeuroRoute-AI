@@ -1,158 +1,212 @@
 # NeuroRoute AI
 
-**Self-Optimizing AI Inference Architecture**  
-*SpectoV National Hackathon 2026 — Artificial Intelligence Track (`SNH-AI-02`)*
+**Smarter routing. Less computation.**  
+**Self-Optimizing AI Inference Architecture** · *SpectoV National Hackathon 2026 (`SNH-AI-02`)*
 
-NeuroRoute AI is an adaptive AI inference control plane that dynamically constructs, validates, and executes Directed Acyclic Graphs (DAGs) of deterministic tools, lexical document retrieval, bounded multimodal vision, and provider-independent LLMs with observable verification signals and SQLite telemetry.
+NeuroRoute AI is an adaptive inference control plane that dynamically compiles, validates, and executes Directed Acyclic Graphs (DAGs) of deterministic local tools, lexical TF-IDF document retrieval, bounded multimodal vision handlers, task-aware verifiers, and provider-independent LLMs with SQLite telemetry and matched-cohort benchmarking.
 
 ---
 
 ## Problem Statement (`SNH-AI-02`)
 
-Static single-model AI endpoints either waste compute and latency by routing simple arithmetic or lookups through expensive reasoning models, or sacrifice accuracy by sending complex multi-step, structured-output, or grounded queries to lightweight models without verification. **NeuroRoute AI** addresses `SNH-AI-02` by decomposing requests into a validated computational DAG (`Input -> Complexity Estimator -> Dynamic DAG Planner & Validator -> Async DAG Executor -> Verification & Stopping Policy -> Bounded Escalation`) that routes pure arithmetic locally with zero LLM calls, grounds document queries with lexical TF-IDF citations, handles vision inputs via a dedicated multimodal slot, and escalates only when deterministic checks or explicit risk criteria fail.
+Conventional AI integrations send every request—whether simple arithmetic (`247 * 36`), a lookup, a document-grounded question, an image prompt, or a multi-step reasoning query—through a single static chatbot endpoint. Over-routing simple inputs to large reasoning models wastes latency, quota, and hidden thinking tokens, while under-routing strict formatting or grounded queries to tiny models causes unverified failures.
+
+**NeuroRoute AI** replaces static routing with an observable pipeline:
+
+`Input -> Complexity Estimator -> Model/Tool Graph Generation & Validation -> Async Execution -> Confidence Check -> Bounded Escalation / Termination`
 
 ---
 
-## Actual Implemented Architecture
+## Core Features & Architecture
 
-- **Backend Control Plane (`Python 3.13`, `FastAPI`, `Pydantic v2`, `SQLAlchemy`, `SQLite` WAL mode)**:
-  - **Heuristic Complexity Estimator (`app/engine/estimator.py`)**: Transparent 8-signal rule-based analyzer (`heuristic_rules_v1`; not a trained ML classifier or RL policy) assigning `complexity_score` (`0.0–1.0`), 5 bands (`trivial_lookup`, `focused_single_tool`, `standard_reasoning`, `compound_multitool`, `deep_multimodal_synthesis`), extracted arithmetic expressions, modality/grounding flags, and explicit `known_limitations`.
-  - **Dynamic DAG Planner & Strict Validator (`app/engine/dag.py`)**: Composes task- and preference-specific workflows (`speed`, `cost_efficiency`, `balanced`, `reliability`), enforces Kahn's topological cycle detection, allowlisted component checks, node/depth bounds, and `$upstream.field` binding validation before execution.
-  - **Async DAG Executor & Budget Controller (`app/engine/executor.py`, `budget.py`)**: Executes independent branches concurrently (`asyncio.gather`), enforces atomic model-call, token, time, and escalation reservations, deduplicates retrieved chunks across synthesis and verifier evidence, and tracks per-endpoint outages.
-  - **Verification, Stopping & Provider-Aware Escalation (`verification.py`, `stopping.py`, `confidence.py`, `orchestrator.py`)**: Combines deterministic AST arithmetic checking, lexical citation overlap, strict raw JSON syntax validation, vision structural checks, and optional heuristic LLM verification. Avoids redundant `model.verifier` calls when deterministic checks satisfy low-risk requests, reuses completed syntheses if a verifier hits a transient `5xx` error, blocks wasted retries against unreachable/rate-limited `(provider, base_url)` endpoints, and falls back to independent configured providers when available.
-  - **Allowlisted Computational Components (`GET /api/v1/components`)**:
-    1. `tool.calculator` — Safe AST-validated arithmetic evaluator (zero `eval()`/`exec()`, zero LLM calls).
-    2. `tool.document_ingestion` — `.pdf`/`.txt` validation and chunking into SQLite (`pypdf`, no OCR).
-    3. `tool.tfidf_retriever` — Pure-Python L2-normalized TF-IDF lexical retriever (`is_semantic_embedding=False`) with `document_ids` isolation and page/chunk citations.
-    4. `tool.vision_handler` — Pillow PNG/JPEG header/MIME/size/dimension validation driving the `vision` slot.
-    5. `estimator.complexity` — Heuristic complexity & capability analyzer.
-    6. `model.lightweight`, `model.advanced`, `model.vision`, `model.verifier` — Provider-independent adapters (`GeminiAdapter`, `OpenAICompatibleAdapter`, `OllamaAdapter`) guarded by `ModelCallGuard` (never retries HTTP `429`, `401/403`, or `404`).
-  - **Benchmark Engine (`app/benchmark/`)**: Isolated benchmark database (`neuroroute_benchmarks.db`), zero-call dry-run estimator, sequential three-pipeline runner (`fixed_lightweight`, `fixed_advanced`, `adaptive`), deterministic offline grader, cooperative cancel/resume, and JSON/CSV exports.
-- **Frontend Application (`React 19`, `TypeScript`, `Vite`, `@xyflow/react`, `lucide-react`)**:
-  - Seven-page Neural Command Center UI adapted from Lovable tokens/styles: **Overview**, **Inference Playground**, **Workflow Explorer**, **Model Registry**, **Benchmark Lab**, **Execution History**, and **Architecture**.
+### Backend Control Plane (`Python 3.13`, `FastAPI`, `Pydantic v2`, `SQLAlchemy`, SQLite WAL)
+- **Request Validation (`app/schemas/infer.py`)**: Enforces length, empty/whitespace-only query rejection (`HTTP 422` before routing or provider calls), attachment bounds, and execution budgets (`max_model_calls`, `max_execution_seconds`, `max_token_budget`, `max_escalations`).
+- **Heuristic Complexity Estimator (`app/engine/estimator.py`)**: Transparent 8-signal rule-based analyzer (`heuristic_rules_v1`; not trained ML or reinforcement learning) scoring `0.0–1.0` across 5 bands (`trivial_lookup`, `focused_single_tool`, `standard_reasoning`, `compound_multitool`, `deep_multimodal_synthesis`), extracting symbolic math expressions cleanly without hijacking dates, phone numbers, or currency text.
+- **Dynamic DAG Planner & Strict Pre-Execution Validator (`app/engine/dag.py`)**: Builds task- and preference-specific workflows (`balanced`, `speed`, `cost_efficiency`, `reliability`), verifying acyclicity via Kahn's topological sort, component allowlists, node/depth bounds, and `$node.field` contracts prior to execution.
+- **Async Budgeted Executor (`app/engine/executor.py`, `budget.py`)**: Runs independent branches concurrently (`asyncio.gather`), reserves model calls atomically before outbound API requests, deduplicates retrieved chunks across synthesis/verifier nodes, and isolates per-endpoint failures.
+- **Task-Aware Verification & Bounded Escalation (`verification.py`, `stopping.py`, `confidence.py`, `orchestrator.py`)**: Combines deterministic arithmetic verification, strict raw JSON syntax validation, lexical evidence overlap, and optional heuristic LLM verification. Skips redundant LLM verification when deterministic checks suffice, reuses valid synthesis outputs on verifier errors, and bounds retries/escalations (`ModelCallGuard` never retries `HTTP 429`, `401`, `403`, or `404`).
+
+### 9 Allowlisted Computational Components & 4 Logical Slots vs 2 Configured Models
+- **Local Deterministic Tools & Analyzers (`5`)**:
+  1. `tool.calculator` — Safe Python `ast` math evaluator (`+ - * / // %`, bounded `**`, 14 allowlisted `math` functions; zero `eval()`/`exec()`, zero external API calls).
+  2. `tool.document_ingestion` — `.pdf`/`.txt` validation and bounded `700`-char chunking (`pypdf`, no OCR).
+  3. `tool.tfidf_retriever` — Pure-Python L2-normalized TF-IDF lexical retriever (`is_semantic_embedding=False`) with `document_ids` isolation and page/chunk citations.
+  4. `tool.vision_handler` — Pillow PNG/JPEG header/MIME/size/pixel bounds validator driving multimodal inference while redacting raw base64 payloads from telemetry snapshots.
+  5. `estimator.complexity` — Heuristic complexity and capability analyzer.
+- **4 Decoupled Logical Model Slots (`lightweight`, `advanced`, `vision`, `verifier`)**:
+  - Supports `GeminiAdapter`, `OpenAICompatibleAdapter` (Groq, OpenRouter, OpenAI), and `OllamaAdapter` seamlessly via `.env` (see `.env.example` for multi-provider slot placeholders).
+  - Under the evaluated free-tier Gemini configuration, these **4 logical slots map onto 2 distinct Gemini models**: `gemini-3.5-flash-lite` (`lightweight` and `vision`) and `gemini-3-flash-preview` (`advanced` and `verifier`). Model Registry explicitly flags when `advanced` and `verifier` share the same underlying model family.
+
+### Frontend Control Plane (`React 19`, `TypeScript`, `Vite`, `@xyflow/react`, `lucide-react`)
+Seven responsive Dark/Light dashboard views built with a dedicated accessible Navy/Slate & Teal design system:
+1. **Overview (`NeuroRoute Command`)** — Hero quick-start entry, live backend health, cumulative telemetry KPIs, dynamically scoped `5`-case matched arithmetic snapshot, activity shortcuts, and utilization bars.
+2. **Inference Playground** — Prompt composer with safe `0`-call arithmetic presets (`Safe Arithmetic (247 * 36)`, `Safe Arithmetic (19 * 43)`) vs labeled LLM examples, `.pdf`/`.txt` & PNG/JPEG uploads, budget drawer, inline `@xyflow/react` workflow, `No external model required` banner, uncalibrated confidence disclosure (`is_heuristic=true`), and `Inspect DAG` navigation.
+3. **Workflow Explorer** — Persisted run dropdown (`limit=100`), DAG revision switcher, interactive `@xyflow/react` zoom/pan/MiniMap, accurate post-execution node states (`completed`, `cancelled`, `skipped`, `failed`, `superseded`), and clickable `Node Inspector`.
+4. **Model Registry** — `4` logical slots vs `2` distinct models, `Configured (untested)` badge honesty, shared verifier family warning, manual quota-guarded probes, `9`-component allowlist, and routing policy stats.
+5. **Benchmark Lab** — `NO AUTO-RUN` safeguard, provider-free Dry Run estimator, two-step confirmation gate, historical session selector (`1de6d747...`, `32b82d7f...`, `ecffcc37...`), matched comparisons, bar charts, JSON/CSV exports, and explicit partial-stop disclosures.
+6. **Execution History** — Searchable, endpoint/status-filterable SQLite audit log (`limit=100`) preserving `Unknown` when provider tokens are unreported.
+7. **Architecture** — Wrapped 7-stage visual pipeline (`0` clipping), component composition matrix, `Implemented today` vs `Planned future improvements`, and explicit deployment boundaries.
 
 ---
 
-## Assurance & Stopping Semantics
+## Repository Structure
 
-- `verified`: an independent deterministic check (such as `tool.calculator`) verified the answer.
-- `unverified` (`unverified_low_risk`): a response was returned cleanly, without independent ground-truth proof (`heuristic_confidence` remains explicitly uncalibrated).
-- `abstained` (`insufficient_evidence`): required document or image evidence was absent, preventing fabricated claims.
-- `verification_failed` / `failed`: required checks or provider calls failed (`rate_limited`, `unreachable`, `auth_error`, `timeout`, etc.).
+```text
+NeuroRoute-AI/
+├── backend/
+│   ├── app/
+│   │   ├── adapters/        # Provider-independent Gemini, OpenAI-compatible & Ollama adapters
+│   │   ├── api/             # FastAPI routers (health, infer, tools, complexity, docs, models, telemetry, benchmarks)
+│   │   ├── benchmark/       # Datasets (smoke 6 / full 20), runner, deterministic grader & exports
+│   │   ├── components/      # Registered allowlisted tool & model components
+│   │   ├── core/            # Pydantic settings config (.env) & guardrails
+│   │   ├── db/              # Dual isolated SQLite WAL stores (telemetry vs benchmarks)
+│   │   ├── engine/          # Complexity estimator, DAG planner/validator, async executor, verifier & optimizer
+│   │   ├── schemas/         # Pydantic v2 request/response DTOs
+│   │   └── tools/           # AST calculator, PDF/TXT ingestion, TF-IDF retriever, Pillow vision validator
+│   ├── tests/               # Pytest unit & mocked integration suites (87 tests)
+│   ├── pyproject.toml
+│   └── requirements.txt
+├── frontend/
+│   ├── src/
+│   │   ├── components/      # Reusable UI primitives, WorkflowCanvas (@xyflow/react), QuickStartModal
+│   │   ├── lib/api.ts       # Typed REST API client
+│   │   ├── pages/           # Overview, Playground, Workflow, Models, Benchmarks, History, Architecture
+│   │   ├── styles/          # Dark/Light accessible Slate & Teal design-system CSS
+│   │   └── test/            # Vitest + React Testing Library specs (18 tests)
+│   ├── package.json
+│   └── package-lock.json
+├── docs/
+│   ├── BENCHMARK_METHODOLOGY.md
+│   ├── BENCHMARK_RUN_GUIDE.md
+│   ├── PHASE2_DEMO_GUIDE.md
+│   └── benchmark_evidence/  # Exported JSON/CSV/Markdown reports for all 3 historical sessions
+├── scripts/
+│   ├── start-dev.ps1        # Idempotent managed Windows dev launcher (ports 8000 & 5173)
+│   └── stop-dev.ps1         # Stops only processes owned by start-dev.ps1
+├── .env.example             # Non-secret template of all configuration variables
+├── ARCHITECTURE.md
+├── DEVELOPMENT_STATUS.md
+├── PROJECT_SPEC.md
+└── THIRD_PARTY_NOTICES.md
+```
 
 ---
 
-## Prerequisites & Environment Setup
+## Windows Setup & Environment Configuration
 
-- **OS**: Windows (PowerShell 5.1+ / local dev; tested within ~8 GB RAM target)
-- **Python**: `3.13.x` with `backend/.venv` initialized
-- **Node.js**: `20+` (`v24.12.0` used during verification)
+- **Prerequisites**: Windows 10/11 (PowerShell 5.1+, designed within ~8 GB RAM), Python `3.13.x`, Node.js `20+` (`v24.12.0` tested).
 
-1. Copy `.env.example` to `.env` in the repository root and configure only the provider credentials you intend to use (leaving keys blank is safe; unconfigured slots are reported honestly):
+### 1. Install Dependencies
+```powershell
+# Backend virtual environment
+python -m venv backend\.venv
+.\backend\.venv\Scripts\pip.exe install -r backend\requirements.txt
+
+# Frontend packages
+npm --prefix frontend ci
+```
+
+### 2. Configure Placeholder Environment File
+Copy [`.env.example`](./.env.example) to `.env` (never commit `.env` or runtime `*.db` files):
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-2. Key environment variables (all documented in [`.env.example`](./.env.example); never commit `.env` or `*.db` files):
-   - `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `OLLAMA_BASE_URL`
-   - Slot overrides: `NEUROROUTE_{LIGHTWEIGHT,ADVANCED,VISION,VERIFIER}_{PROVIDER,MODEL_ID,BASE_URL,API_KEY_ENV}`
-   - Guardrails & telemetry: `NEUROROUTE_REQUEST_TIMEOUT_SECONDS`, `NEUROROUTE_MAX_ESCALATIONS`, `NEUROROUTE_MAX_GRAPH_NODES`, `NEUROROUTE_MAX_TRANSIENT_RETRIES`, `NEUROROUTE_BILLING_MODE` (`free_tier` / `paid` / `unknown`), `NEUROROUTE_MODEL_PRICING_JSON`
-   - Frontend: `VITE_API_BASE_URL=http://127.0.0.1:8000`
+Fill in only the keys for providers you plan to use (placeholder names documented in `.env.example`):
+- `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `OLLAMA_BASE_URL`
+- Logical slot overrides: `NEUROROUTE_{LIGHTWEIGHT,ADVANCED,VISION,VERIFIER}_{PROVIDER,MODEL_ID,BASE_URL,API_KEY_ENV}`
+- Bounds & billing config: `NEUROROUTE_REQUEST_TIMEOUT_SECONDS`, `NEUROROUTE_MAX_ESCALATIONS`, `NEUROROUTE_MAX_GRAPH_NODES`, `NEUROROUTE_MAX_TRANSIENT_RETRIES`, `NEUROROUTE_BILLING_MODE`, `NEUROROUTE_MODEL_PRICING_JSON`
+- Frontend: `VITE_API_BASE_URL=http://127.0.0.1:8000`
 
----
-
-## Startup, Shutdown & Demo Instructions
-
-### Managed Startup & Stop (Windows PowerShell)
-
+### 3. Start & Stop Managed Servers
 ```powershell
+# Start exactly one managed backend (127.0.0.1:8000) and one frontend (127.0.0.1:5173)
 .\scripts\start-dev.ps1
-```
 
-Stop managed windows started by the launcher:
-
-```powershell
+# Stop only NeuroRoute processes started by start-dev.ps1
 .\scripts\stop-dev.ps1
 ```
 
-### Manual Startup
-
+Manual startup option:
 ```powershell
-# Terminal 1 — Backend (http://127.0.0.1:8000)
 .\backend\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
-
-# Terminal 2 — Frontend (http://127.0.0.1:5173/)
 npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173
 ```
 
-### Demo Flow
+---
 
-1. Open `http://127.0.0.1:5173/` and confirm the sidebar displays **Live backend connected · 4/4 slots**.
-2. In **Inference Playground**, run `"Calculate 247 * 36."` -> returns `8892` via `tool.calculator` with **`0` model calls** and assurance **`verified`**.
-3. Open **Workflow Explorer** to inspect the DAG nodes/edges and confidence signal breakdown.
-4. Open **Benchmark Lab** to inspect historical sessions, run a provider-free **Dry run**, or review JSON/CSV exports. See [docs/PHASE2_DEMO_GUIDE.md](./docs/PHASE2_DEMO_GUIDE.md) and [docs/BENCHMARK_RUN_GUIDE.md](./docs/BENCHMARK_RUN_GUIDE.md).
+## Example Requests & Quick Offline Demo
+
+1. Open `http://127.0.0.1:5173/` and confirm `Live backend connected · 4/4 slots` in the sidebar footer.
+2. **Deterministic Offload (`0` model calls)**: Send `"Calculate 247 * 36"` via UI or API (`POST /api/v1/infer`) -> returns `8892`, status `completed`, assurance `verified`, latency ~`4 ms`, `0` model calls, `0` provider tokens.
+3. **Budget Enforcement (`0` model calls)**: Send `"Explain cloud computing with three examples."` with `max_model_calls=0` -> terminates cleanly as `budget_exhausted` (`0` external calls).
+4. **AST Security & Input Validation (`HTTP 400` / `HTTP 422`)**: Sending `{"expression": "__import__('os').system('calc')"}` to `/api/v1/tools/calculator/execute` returns HTTP `400`; sending blank/whitespace-only `"   "` to `/api/v1/infer` returns HTTP `422`.
+5. **Workflow Explorer & Benchmark Lab**: Inspect persisted runs `37e11b792679`, `6be6f7ed47dc`, and `af7d62d5e302` (`Revision 0..2`), run a provider-free benchmark **Dry run**, and inspect exported JSON/CSV evidence across the 3 persisted benchmark sessions.
 
 ---
 
-## Automated Tests & Production Build
+## Automated Tests & Verification Commands
 
 ```powershell
-# Backend test suite (86 tests passing, mocked providers & isolated DBs)
+# Backend test suite (87 tests passing, mocked providers & isolated SQLite DBs)
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
 
-# Frontend checks & production build (12 Vitest tests, tsc -b, vite build)
+# Frontend TypeScript check, Vitest suite (18 tests passing), and Vite build
 cd ..\frontend
 npm run typecheck
 npm test
 npm run build
 ```
 
----
-
-## Benchmark Methodology & Recorded Results
-
-Evaluations compare three sequential pipelines (`fixed_lightweight` -> `fixed_advanced` -> `adaptive`) using isolated benchmark storage (`neuroroute_benchmarks.db`), zero routing feedback contamination (`0` rows in `routing_feedback_stats`), and deterministic offline grading (details in [docs/BENCHMARK_METHODOLOGY.md](./docs/BENCHMARK_METHODOLOGY.md)).
-
-### Preserved Empirical Sessions
-
-1. **Phase 5B Provider-Outage Resilience Run** ([`ecffcc370ae1447fbec3fceb7509cb4f`](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/BENCHMARK_REPORT.md)):
-   - `18/18` pairs recorded during host DNS resolution failure (`ConnectError`). All `15` external Gemini calls failed cleanly, while `adaptive` completed `smoke-arithmetic` offline via AST `tool.calculator` in `178.99 ms` with `0` model calls.
-2. **Phase 5C Pre-Optimization Smoke Baseline** ([`32b82d7fabd04adbbc803002f2e019f2`](./docs/benchmark_evidence/32b82d7fabd04adbbc803002f2e019f2/BENCHMARK_REPORT.md), `neuroroute-smoke` `v1.0.0`, `N=6` cases / `18` pairs, `195,715.95 ms`):
-   - **Matched `5` text cases**: `fixed_lightweight` `4/5` (`80.0%`, `2,723.54 ms` median, `5` calls, `447` tokens); `fixed_advanced` `5/5` (`100.0%`, `9,856.45 ms` median, `5` calls, `1,357` tokens); `adaptive` `5/5` (`100.0%`, `19,270.16 ms` median, `10` calls / `4` escalations, `2,464` reported tokens — recovering `smoke-json` via escalation and solving `smoke-arithmetic` in `27.72 ms` with `0` calls, while revealing excessive verifier/escalation latency on `smoke-document`, `smoke-compound`, and `smoke-json`).
-   - **Overall `6` cases (with `smoke-vision`)**: `adaptive` `6/6` (`100.0%`, `10,812.10 ms` median); fixed pipelines rejected vision as `unsupported_modality` (`4/6` lightweight, `5/6` advanced).
-3. **Phase 6B Post-Optimization Full Evaluation (Partial Due to Quota Stop)** ([`1de6d747bddd4482a362acfa71afa0dd`](./docs/benchmark_evidence/1de6d747bddd4482a362acfa71afa0dd/BENCHMARK_REPORT.md), `neuroroute-evaluation` `v1.0.0`, `balanced` preference):
-   - Stopped cleanly at **`17/60` pairs (`125,085.38 ms`, `quota_exhausted`)** without retrying HTTP `429` when Gemini free-tier quota was hit on `fact-001` `fixed_advanced`.
-   - **Cohort B Matched Workload (`N=5`: `arith-001..005`, `15` pairs)**: all three pipelines scored `5/5` (`100.0%`); `adaptive` achieved **`3,310.51 ms` median** (vs `4,496.36 ms` lightweight / `10,154.88 ms` advanced), **`3` calls** (vs `5` fixed), **`80` total tokens** (`-76.3%` vs `337` lightweight, `-92.4%` vs `1,053` advanced, with `2` zero-call AST calculator runs: `25.87 ms` and `11.11 ms`, `zero_call_token_cases=2`), and `0` escalations.
-   - **Cohort C Untested Subset Reached (`N=4`: `arith-002..005`)**: `4/4` (`100%`) across all pipelines; `adaptive` `3` calls, `80` tokens (vs `223` lightweight, `641` advanced), `3,812.54 ms` median (`+118.82 ms` vs `3,693.72 ms` lightweight because worded phrases like `"Divide 144 by 12."` fell back to `model.lightweight`).
-   - **Cost Coverage**: `0.0` across all live sessions under `NEUROROUTE_BILLING_MODE=free_tier` with empty USD rate card `{}`; no dollar savings or unmeasured post-quota gains are claimed.
+*(Note: ESLint is not configured in `frontend/package.json`.)*
 
 ---
 
-## Known Limitations
+## Benchmark Methodology & Actual Measured Evidence
 
-- **Rule-Based Complexity & Extraction**: Heuristic rules (`estimator.py`), not trained ML classifiers or RL policies; worded arithmetic without symbolic operators falls back to `model.lightweight`.
-- **Lexical Retrieval Only**: `tool.tfidf_retriever` uses pure-Python TF-IDF cosine similarity (no dense vector embeddings or OCR).
-- **Confidence & Verifier Independence**: Confidence scores are explicitly uncalibrated heuristics; `model.verifier` shares the underlying family with `model.advanced` when pointed at the same model.
-- **Unpriced Free-Tier Billing**: Without configured per-token USD rates, equivalent dollar costs remain `unknown` (`cost_coverage: 0.0`).
-- **Pending Live Coverage & Visual Check**: Full `20`-case execution halted at `17/60` on Gemini free-tier HTTP `429`, and Chrome remote debugging (`DevToolsActivePort`) was unavailable for headless visual QA; manual browser inspection in `http://127.0.0.1:5173/` should precede merging `feature/lovable-ui-integration` into `main`.
+Evaluations compare three sequential pipelines (`fixed_lightweight` -> `fixed_advanced` -> `adaptive`) using isolated benchmark storage (`neuroroute_benchmarks.db`), zero human feedback rows in routing stats (`0` rows), deterministic offline grading (no LLM judge), and strict matched-case denominators ([docs/BENCHMARK_METHODOLOGY.md](./docs/BENCHMARK_METHODOLOGY.md)).
+
+### Preserved Historical Sessions
+
+1. **Full Evaluation Partial Run — Session [`1de6d747bddd4482a362acfa71afa0dd`](./docs/benchmark_evidence/1de6d747bddd4482a362acfa71afa0dd/BENCHMARK_REPORT.md)** (`neuroroute-evaluation v1.0.0`, `balanced` mode):
+   - Halted cleanly at **`17/60` pairs (`quota_exhausted`, `125,085.38 ms`)** without retrying or fabricating the unexecuted `43` pairs when Gemini free-tier quota returned `HTTP 429` on `fact-001`.
+   - **Matched `5` Arithmetic Cases ONLY (`arith-001..005`, `15` pairs)**:
+
+     | Pipeline | Correctness | Median Latency | Model Calls | Provider-Reported Tokens |
+     | :--- | :---: | :---: | :---: | :---: |
+     | Fixed Lightweight (`gemini-3.5-flash-lite`) | `5/5` (`100%`) | `4,496.36 ms` | `5` | `337` |
+     | Fixed Advanced (`gemini-3-flash-preview`) | `5/5` (`100%`) | `10,154.88 ms` | `5` | `1,053` (`865` thinking) |
+     | **NeuroRoute Adaptive** | **`5/5` (`100%`)** | **`3,310.51 ms`** | **`3`** (`2` AST zero-call) | **`80`** |
+
+   - **Verified Reductions (Exclusively scoped to these 5 matched arithmetic cases; NOT universal suite averages)**:
+     - **`40%` fewer model calls** vs both fixed baselines (`3` vs `5`).
+     - **`76.3%` fewer tokens vs lightweight** (`80` vs `337`) and **`92.4%` fewer tokens vs advanced** (`80` vs `1,053`).
+     - **`26.4%` lower median latency vs lightweight** and **`67.4%` lower median latency vs advanced**.
+   - **Unseen 4-Case Arithmetic Subset (`arith-002..005`)**: All `3` scored `4/4`; adaptive used `80` tokens (`-64.1%` vs lightweight, `-87.5%` vs advanced) and `3,812.54 ms` median (`+118.82 ms` vs lightweight `3,693.72 ms`) because worded arithmetic without operator symbols fell back cleanly to `model.lightweight`.
+
+2. **Completed Smoke Baseline — Session [`32b82d7fabd04adbbc803002f2e019f2`](./docs/benchmark_evidence/32b82d7fabd04adbbc803002f2e019f2/BENCHMARK_REPORT.md)** (`neuroroute-smoke v1.0.0`, `18/18` pairs, `195,715.95 ms`):
+   - **Matched `5` text cases**: `adaptive` `5/5` (`100%`, `19,270.16 ms` median, `10` calls / `4` escalations, `2,464` tokens — recovered `smoke-json` syntax fences where lightweight scored `4/5`) vs `fixed_advanced` `5/5` (`9,856.45 ms`, `1,357` tokens). High pre-optimization verifier/escalation latency on `smoke-document` (`52,561.16 ms`) exposed latency/token trade-offs that directly drove Phase 6A task-aware stopping and synthesis reuse.
+   - **Overall `6` cases including `smoke-vision`**: `adaptive` `6/6` (`100%`, `smoke-vision` `2,354.03 ms`), whereas fixed text baselines were benchmark-scoped as text-only pipelines (`unsupported_modality`, `4/6` lightweight, `5/6` advanced).
+
+3. **Provider-Outage Smoke Resilience Run — Session [`ecffcc370ae1447fbec3fceb7509cb4f`](./docs/benchmark_evidence/ecffcc370ae1447fbec3fceb7509cb4f/BENCHMARK_REPORT.md)** (`18/18` pairs):
+   - During a host DNS outage (`ConnectError`), fixed baselines failed all `5` text queries, whereas adaptive solved `smoke-arithmetic` offline via AST `tool.calculator` in `178.99 ms` with `0` model calls.
 
 ---
 
-## AI-Assisted Development & Third-Party Disclosures
+## Known Limitations & Future Improvements
 
-See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for complete package versions, model disclosures, and AI-assisted development notes (Google Antigravity coding assistant and adapted Lovable Neural Command Center UI styling; no mock frontend adapter or external SaaS backend is used).
+- **Partial Full Benchmark & Quota Ceiling**: Full 20-case evaluation stopped at `17/60` pairs on Gemini free-tier `HTTP 429`; monetary USD savings are never claimed (`cost_coverage: 0.0` under free-tier config).
+- **Gemini 3 Reasoning Truncation (`af7d62d5e302`)**: On open-ended reasoning (`maxOutputTokens = 512`, `thinkingLevel = "medium"`), Gemini 3 counts internal thinking tokens against `maxOutputTokens` (`465–488` thinking tokens leaving `21–44` visible tokens -> `finish_reason=MAX_TOKENS`), and re-escalating reused the same token budget. *Future fix*: increase `max_tokens` or step `thinkingLevel` down on `truncated_response` retry.
+- **Worded Arithmetic Fallback**: Symbolic operator queries use `tool.calculator` (`0` LLM calls); natural-language math phrasing without operators currently routes to `model.lightweight`.
+- **Heuristic Complexity, Confidence & Untested Live Feedback Optimization**: Complexity (`heuristic_rules_v1`) and confidence (`is_heuristic=True`) are transparent deterministic rules—not calibrated probabilities or trained RL policies. Live SQLite tables hold `0` human feedback rows (`min_sample_threshold = 5`).
+- **Lexical Retrieval & Shared Verifier Slot**: Document search uses pure-Python TF-IDF (`pypdf`, no embeddings/OCR); `advanced` and `verifier` both map to `gemini-3-flash-preview` under default `.env` config; single-process control plane without public auth; `eslint` is not configured.
+- **Fixed Baseline Modality Scope**: Fixed baselines in the benchmark harness test text-only prompts cleanly and mark image cases `unsupported_modality`.
 
 ---
 
-## Project Documentation Index
+## Disclosures & Additional Docs
 
-- [AGENTS.md](./AGENTS.md) — Engineering rules, security constraints, and session checklists.
-- [PROJECT_SPEC.md](./PROJECT_SPEC.md) — Official problem mapping and requirements.
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — Component topology, SQLite schema, adapters, and adaptive engine.
-- [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md) — Phase-by-phase build, test, and benchmark log.
-- [docs/BENCHMARK_METHODOLOGY.md](./docs/BENCHMARK_METHODOLOGY.md) — Pipeline fairness, grading, token/cost rules, and dataset overlap notes.
-- [docs/BENCHMARK_RUN_GUIDE.md](./docs/BENCHMARK_RUN_GUIDE.md) — Operator runbook and benchmark REST APIs.
-- [docs/PHASE2_DEMO_GUIDE.md](./docs/PHASE2_DEMO_GUIDE.md) — Interactive demo scenarios.
-- [docs/CLEANUP_REPORT.md](./docs/CLEANUP_REPORT.md) — Phase 4C repository cleanup log.
+See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md), [PROJECT_SPEC.md](./PROJECT_SPEC.md), [ARCHITECTURE.md](./ARCHITECTURE.md), [DEVELOPMENT_STATUS.md](./DEVELOPMENT_STATUS.md), and [AGENTS.md](./AGENTS.md).

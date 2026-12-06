@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.engine.estimator import ComplexityAnalysisOutput
 
@@ -42,6 +42,14 @@ class InferRequest(BaseModel):
     max_token_budget: int = Field(default=8000, ge=64, le=100000)
     max_escalations: int = Field(default=2, ge=0, le=5)
     require_structured_output: bool | None = None
+
+    @field_validator("query")
+    @classmethod
+    def _reject_whitespace_only_query(cls, value: str) -> str:
+        """Reject whitespace-only inference inputs while preserving valid query content."""
+        if not value.strip():
+            raise ValueError("Query must not be empty or whitespace-only.")
+        return value
 
 
 class WorkflowNodeSpec(BaseModel):
