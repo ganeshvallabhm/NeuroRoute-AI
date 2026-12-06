@@ -37,6 +37,7 @@ from app.schemas.infer import (
     ExecutionStatus,
     InferRequest,
     InferResponse,
+    RoutingDecisionSummaryDTO,
     StrategyTransitionDTO,
     WorkflowEdge,
     WorkflowGraph,
@@ -934,6 +935,70 @@ class AdaptiveInferenceOrchestrator:
         budget_summary = budget.summary()
         public_graph = _redact_workflow_images(graph)
         public_revisions = [_redact_workflow_images(r) for r in revisions]
+
+        matched_signals = [
+            f"{factor.signal}: {factor.explanation}"
+            for factor in analysis.decision_factors
+            if factor.matched
+        ][:5] or ["Standard profile (no elevated complexity rules matched)."]
+        model_budget_notes = [
+            f"{n.node_id}({n.component_id}): max_tokens={n.input_params.get('max_tokens')}, effort={n.input_params.get('reasoning_effort')}"
+            for n in graph.nodes
+            if n.status != "superseded" and ("max_tokens" in n.input_params)
+        ]
+        if model_budget_notes:
+            budget_alloc_str = "; ".join(model_budget_notes)
+        else:
+            budget_alloc_str = "0 LLM tokens allocated (deterministic local tool execution)."
+
+        reused_all = list(dict.fromkeys(nid for t in strategy_transitions for nid in t.reused_node_ids))
+        if (
+            budget_summary.used_model_calls == 0
+            and any(n.component_id == "tool.calculator" for n in graph.nodes)
+        ):
+            avoided_reason = (
+                "Offloaded deterministic arithmetic directly to AST tool.calculator; "
+                "avoided lightweight, advanced, and verifier LLM calls (0 model calls)."
+            )
+        elif reused_all:
+            avoided_reason = (
+                f"Reused completed intermediate nodes ({', '.join(reused_all)}) across escalation "
+                "instead of re-executing completed upstream work."
+            )
+        elif not any(n.component_id == "model.verifier" for n in graph.nodes):
+            avoided_reason = (
+                "Avoided redundant model.verifier call (verification criteria satisfied by local checks or low-risk preference)."
+            )
+        else:
+            avoided_reason = "All scheduled model and verification stages were required within policy bounds."
+
+        verification_outcome_str = (
+            "; ".join(
+                f"{chk.check_name}={'passed' if chk.passed is True else ('failed' if chk.passed is False else 'unknown')}"
+                for chk in verifications
+            )
+            if verifications
+            else "No explicit verification checks executed."
+        )
+        decision_summary = RoutingDecisionSummaryDTO(
+            detected_task_types=list(analysis.detected_task_types) or ["general_lookup"],
+            complexity_band=analysis.complexity_band,
+            complexity_score=analysis.complexity_score,
+            complexity_signals=matched_signals,
+            selected_components=list(dict.fromkeys(node.component_id for node in graph.nodes)),
+            routing_rationale=public_graph.rationale or "Adaptive DAG routing.",
+            budget_allocation=budget_alloc_str,
+            avoided_calls_reason=avoided_reason,
+            verification_outcome=verification_outcome_str,
+            escalation_trigger=escalation_events[-1].trigger_reason if escalation_events else "None",
+            strategy_changes=[
+                f"Attempt {t.attempt}: {t.previous_strategy} -> {t.new_strategy} ({t.failure_category or 'recovery'}: {t.outcome})"
+                for t in strategy_transitions
+            ],
+            final_stopping_reason=f"{term_reason} [{stopping_reason_code}]",
+            is_legacy_partial=False,
+        )
+
         partial_results: dict[str, Any] = {}
         for node_id, output in state.outputs.items():
             if node_id.startswith("calc") and "formatted_result" in output:
@@ -955,6 +1020,17 @@ class AdaptiveInferenceOrchestrator:
                     confidence_json=confidence.model_dump_json(),
                     budget_json=budget_summary.model_dump_json(),
                     termination_reason=term_reason,
+                )
+            )
+            session.add(
+                VerificationEscalationEvent(
+                    run_id=run_id,
+                    event_type="routing_decision",
+                    stage="decision_summary",
+                    passed=(exec_status == "completed"),
+                    confidence_score=confidence.score,
+                    reason=decision_summary.routing_rationale[:500],
+                    details_json=decision_summary.model_dump_json(),
                 )
             )
             for chk in verifications:
@@ -1055,6 +1131,7 @@ class AdaptiveInferenceOrchestrator:
             confidence=confidence,
             escalation_events=escalation_events,
             strategy_transitions=strategy_transitions,
+            routing_decision_summary=decision_summary,
             execution_status=exec_status,
             total_latency_ms=total_latency_ms,
             model_calls=budget_summary.used_model_calls,

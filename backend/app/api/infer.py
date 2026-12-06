@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_orchestrator, get_routing_optimizer, get_session_factory
-from app.db.models import WorkflowRunDetail
+from app.db.models import VerificationEscalationEvent, WorkflowRunDetail
 from app.engine.optimizer import RoutingOptimizer, run_isolated_optimizer_evaluation
 from app.engine.orchestrator import AdaptiveInferenceOrchestrator
 from app.schemas.infer import (
@@ -16,8 +16,10 @@ from app.schemas.infer import (
     InferRequest,
     InferResponse,
     OptimizerEvaluationResponse,
+    RoutingDecisionSummaryDTO,
     RoutingPolicyResponse,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 router = APIRouter(tags=["adaptive-inference"])
@@ -40,22 +42,58 @@ async def get_run_workflow(
     run_id: str,
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> dict[str, object]:
-    """Return persisted workflow graph, revisions, confidence, and budget details."""
+    """Return persisted workflow graph, revisions, confidence, budget, and decision summary."""
     with session_factory() as session:
         detail = session.get(WorkflowRunDetail, run_id)
+        decision_ev = session.execute(
+            select(VerificationEscalationEvent).where(
+                VerificationEscalationEvent.run_id == run_id,
+                VerificationEscalationEvent.event_type == "routing_decision",
+            )
+        ).scalar_one_or_none()
     if detail is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Workflow detail for run '{run_id}' not found.",
         )
+    workflow_obj = json.loads(detail.workflow_json)
+    decision_summary: dict[str, object]
+    if decision_ev is not None and decision_ev.details_json:
+        try:
+            parsed = json.loads(decision_ev.details_json)
+            decision_summary = parsed if isinstance(parsed, dict) else {}
+        except ValueError:
+            decision_summary = {}
+    else:
+        nodes = workflow_obj.get("nodes", []) if isinstance(workflow_obj, dict) else []
+        selected_components = list(
+            dict.fromkeys(str(n.get("component_id")) for n in nodes if isinstance(n, dict) and n.get("component_id"))
+        )
+        decision_summary = RoutingDecisionSummaryDTO(
+            detected_task_types=["Unknown"],
+            complexity_band="Unknown",
+            complexity_score=None,
+            complexity_signals=["Unknown (historical run recorded prior to Phase 10 explainability trace)."],
+            selected_components=selected_components or ["Unknown"],
+            routing_rationale=str(workflow_obj.get("rationale") or "Unknown") if isinstance(workflow_obj, dict) else "Unknown",
+            budget_allocation="Unknown",
+            avoided_calls_reason="Unknown",
+            verification_outcome="Unknown",
+            escalation_trigger="Unknown",
+            strategy_changes=[],
+            final_stopping_reason=detail.termination_reason or "Unknown",
+            is_legacy_partial=True,
+        ).model_dump(mode="json")
+
     return {
         "run_id": detail.run_id,
         "optimization_preference": detail.optimization_preference,
-        "workflow_graph": json.loads(detail.workflow_json),
+        "workflow_graph": workflow_obj,
         "graph_revisions": json.loads(detail.revisions_json),
         "confidence": json.loads(detail.confidence_json),
         "budget_usage": json.loads(detail.budget_json),
         "termination_reason": detail.termination_reason,
+        "decision_summary": decision_summary,
     }
 
 

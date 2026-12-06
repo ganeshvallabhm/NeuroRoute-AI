@@ -645,6 +645,62 @@ export function PlaygroundPage({
             </Panel>
           </div>
 
+          {result.routing_decision_summary ? (
+            <Panel
+              title="Routing & execution decision trace"
+              subtitle="System-level explanation of DAG selection, budget allocation, avoided calls, and stopping criteria"
+            >
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "12px", fontSize: "13px" }}>
+                <div>
+                  <div className="eyebrow">COMPLEXITY & TASK SIGNALS</div>
+                  <p style={{ marginTop: "4px" }}>
+                    <strong>{result.routing_decision_summary.complexity_band}</strong>{" "}
+                    ({result.routing_decision_summary.detected_task_types.join(", ")})
+                  </p>
+                  <ul style={{ marginTop: "4px", paddingLeft: "18px", color: "var(--text-secondary)" }}>
+                    {result.routing_decision_summary.complexity_signals.map((sig) => (
+                      <li key={sig}>{sig}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div>
+                  <div className="eyebrow">ROUTING & BUDGET ALLOCATION</div>
+                  <p style={{ marginTop: "4px" }}>
+                    Components: <code>{result.routing_decision_summary.selected_components.join(" -> ")}</code>
+                  </p>
+                  <p style={{ marginTop: "4px", color: "var(--text-secondary)" }}>
+                    {result.routing_decision_summary.budget_allocation}
+                  </p>
+                </div>
+                <div>
+                  <div className="eyebrow">AVOIDED MODEL CALLS & VERIFICATION</div>
+                  <p style={{ marginTop: "4px", color: "var(--text-secondary)" }}>
+                    {result.routing_decision_summary.avoided_calls_reason}
+                  </p>
+                  <p style={{ marginTop: "4px" }}>
+                    Verification: <span className="mono">{result.routing_decision_summary.verification_outcome}</span>
+                  </p>
+                </div>
+                <div>
+                  <div className="eyebrow">ESCALATION & STOPPING</div>
+                  <p style={{ marginTop: "4px", color: "var(--text-secondary)" }}>
+                    Trigger: {result.routing_decision_summary.escalation_trigger}
+                  </p>
+                  {result.routing_decision_summary.strategy_changes.length > 0 ? (
+                    <ul style={{ marginTop: "4px", paddingLeft: "18px", color: "var(--text-secondary)" }}>
+                      {result.routing_decision_summary.strategy_changes.map((chg) => (
+                        <li key={chg}>{chg}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  <p style={{ marginTop: "4px" }}>
+                    <strong>Stopped:</strong> {result.routing_decision_summary.final_stopping_reason}
+                  </p>
+                </div>
+              </div>
+            </Panel>
+          ) : null}
+
           <Panel title="Measured execution telemetry" subtitle="Direct timings and token metadata reported by backend components">
             <div className="metric-grid">
               <MetricTile label="Model calls" value={String(result.model_calls)} detail={`of ${maxModelCalls} allowed`} tone="indigo" />

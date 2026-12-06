@@ -4,6 +4,7 @@ import {
   fetchTelemetryRuns,
   isRequestAbortError,
   type ConfidenceReportDTO,
+  type RoutingDecisionSummaryDTO,
   type TelemetryRunDTO,
   type WorkflowGraphDTO,
   type WorkflowNodeDTO,
@@ -22,6 +23,7 @@ export function WorkflowPage({ initialRunId }: { initialRunId?: string | null })
     graph_revisions: WorkflowGraphDTO[];
     confidence: ConfidenceReportDTO | null;
     termination_reason: string;
+    decision_summary?: RoutingDecisionSummaryDTO | null;
   } | null>(null);
   const [revisionIndex, setRevisionIndex] = useState<number>(0);
   const [selectedNode, setSelectedNode] = useState<WorkflowNodeDTO | null>(null);
@@ -71,6 +73,7 @@ export function WorkflowPage({ initialRunId }: { initialRunId?: string | null })
           graph_revisions: mergedRevisions,
           confidence: value.confidence,
           termination_reason: value.termination_reason,
+          decision_summary: value.decision_summary ?? null,
         });
         setRevisionIndex(mergedRevisions.length - 1);
       })
@@ -246,6 +249,22 @@ export function WorkflowPage({ initialRunId }: { initialRunId?: string | null })
                   ? `${workflow.confidence.score === null ? "unverified" : workflow.confidence.score} (${workflow.confidence.level})`
                   : "Unavailable"}
               </div>
+              {workflow.decision_summary ? (
+                <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px solid var(--border-subtle)" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "4px" }}>
+                    <strong style={{ color: "var(--text-primary)" }}>Routing decision summary:</strong>
+                    {workflow.decision_summary.is_legacy_partial ? (
+                      <span className="badge-tag badge-tag--indigo">Legacy historical row (partial metadata)</span>
+                    ) : null}
+                  </div>
+                  <div>Band: <code>{workflow.decision_summary.complexity_band}</code> · Tasks: {workflow.decision_summary.detected_task_types.join(", ")}</div>
+                  <div>Budget allocation: {workflow.decision_summary.budget_allocation}</div>
+                  <div>Avoided calls: {workflow.decision_summary.avoided_calls_reason}</div>
+                  <div>Verification: {workflow.decision_summary.verification_outcome}</div>
+                  <div>Escalation trigger: {workflow.decision_summary.escalation_trigger}</div>
+                  <div>Stopping decision: {workflow.decision_summary.final_stopping_reason}</div>
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="empty-state">

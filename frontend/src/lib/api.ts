@@ -197,12 +197,44 @@ export interface ConfidenceReportDTO {
   missing_evidence: string[];
 }
 
+export interface StrategyTransitionDTO {
+  attempt: number;
+  previous_strategy: string;
+  failure_reason: string;
+  failure_category: string | null;
+  new_strategy: string;
+  escalation_reason: string;
+  reused_node_ids: string[];
+  remaining_budget: Record<string, unknown>;
+  outcome: "succeeded" | "failed" | "partial" | "halted";
+}
+
+export interface RoutingDecisionSummaryDTO {
+  detected_task_types: string[];
+  complexity_band: string;
+  complexity_score: number | null;
+  complexity_signals: string[];
+  selected_components: string[];
+  routing_rationale: string;
+  budget_allocation: string;
+  avoided_calls_reason: string;
+  verification_outcome: string;
+  escalation_trigger: string;
+  strategy_changes: string[];
+  final_stopping_reason: string;
+  is_legacy_partial?: boolean;
+}
+
 export interface EscalationEventDTO {
   attempt: number;
   trigger_reason: string;
   action_taken: string;
   added_node_ids: string[];
   succeeded: boolean;
+  failure_category?: string | null;
+  previous_strategy?: string | null;
+  new_strategy?: string | null;
+  reused_node_ids?: string[];
 }
 
 export interface EvidenceCitationDTO {
@@ -233,6 +265,8 @@ export interface InferResponseDTO {
   verification_results: VerificationCheckDTO[];
   confidence: ConfidenceReportDTO;
   escalation_events: EscalationEventDTO[];
+  strategy_transitions?: StrategyTransitionDTO[];
+  routing_decision_summary?: RoutingDecisionSummaryDTO | null;
   execution_status: string;
   total_latency_ms: number;
   model_calls: number;
@@ -467,6 +501,7 @@ export function fetchRunWorkflow(runId: string, signal?: AbortSignal): Promise<{
   confidence: ConfidenceReportDTO;
   budget_usage: unknown;
   termination_reason: string;
+  decision_summary?: RoutingDecisionSummaryDTO | null;
 }> {
   return requestJson(`/api/v1/infer/${encodeURIComponent(runId)}/workflow`, {
     method: "GET",

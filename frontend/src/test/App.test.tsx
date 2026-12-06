@@ -1220,6 +1220,21 @@ describe("NeuroRoute premium frontend", () => {
           confidence: { score: null, level: "unverified", is_heuristic: true, signals: [], missing_evidence: [] },
           budget_usage: {},
           termination_reason: "Terminated cleanly due to computational budget limit.",
+          decision_summary: {
+            detected_task_types: ["general_lookup"],
+            complexity_band: "trivial_lookup",
+            complexity_score: 0.05,
+            complexity_signals: ["Short query (6 words)."],
+            selected_components: ["model.lightweight"],
+            routing_rationale: "Conservative default.",
+            budget_allocation: "synth_1(model.lightweight): max_tokens=160, effort=minimal",
+            avoided_calls_reason: "Avoided redundant verifier.",
+            verification_outcome: "No explicit verification checks executed.",
+            escalation_trigger: "None",
+            strategy_changes: [],
+            final_stopping_reason: "budget_exhausted",
+            is_legacy_partial: false,
+          },
         }), { status: 200, headers: { "Content-Type": "application/json" } });
       }
       return baseImpl(input, init);
@@ -1230,6 +1245,7 @@ describe("NeuroRoute premium frontend", () => {
     expect(await screen.findByText(/f3ed73bb00c2/)).toBeInTheDocument();
     expect(await screen.findByText("cancelled")).toBeInTheDocument();
     expect(screen.queryByText("pending")).not.toBeInTheDocument();
+    expect(screen.getByText(/Avoided redundant verifier\./i)).toBeInTheDocument();
   });
 
   it("runs isolated 6-step routing intelligence simulation on Model Registry page", async () => {

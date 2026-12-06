@@ -183,6 +183,24 @@ class BudgetUsageSummary(BaseModel):
     )
 
 
+class RoutingDecisionSummaryDTO(BaseModel):
+    """Structured, non-CoT system explanation of routing, budgeting, and stopping decisions."""
+
+    detected_task_types: list[str] = Field(default_factory=list)
+    complexity_band: str = "Unknown"
+    complexity_score: float | None = None
+    complexity_signals: list[str] = Field(default_factory=list)
+    selected_components: list[str] = Field(default_factory=list)
+    routing_rationale: str = "Unknown"
+    budget_allocation: str = "Unknown"
+    avoided_calls_reason: str = "Unknown"
+    verification_outcome: str = "Unknown"
+    escalation_trigger: str = "None"
+    strategy_changes: list[str] = Field(default_factory=list)
+    final_stopping_reason: str = "Unknown"
+    is_legacy_partial: bool = False
+
+
 class InferResponse(BaseModel):
     """Full adaptive inference response including workflow graph, verification, and telemetry."""
 
@@ -200,6 +218,7 @@ class InferResponse(BaseModel):
     confidence: ConfidenceReport
     escalation_events: list[EscalationEventDTO] = Field(default_factory=list)
     strategy_transitions: list[StrategyTransitionDTO] = Field(default_factory=list)
+    routing_decision_summary: RoutingDecisionSummaryDTO | None = None
     execution_status: ExecutionStatus
     total_latency_ms: float
     model_calls: int
