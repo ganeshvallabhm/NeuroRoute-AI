@@ -119,7 +119,12 @@ def _node_strategy_description(node: WorkflowNodeSpec | None) -> tuple[tuple[Any
         else ("vision" if node.node_id.startswith("vision") else "synth")
     )
     sys_prompt = str(node.input_params.get("system_prompt") or "")
-    prompt_mode = "strict_json" if "json" in sys_prompt.lower() else "standard"
+    if "json" in sys_prompt.lower():
+        prompt_mode = "strict_json"
+    elif "verification critique" in sys_prompt.lower():
+        prompt_mode = "verifier_refined"
+    else:
+        prompt_mode = "standard"
     key, label = _strategy_fingerprint(
         role=role,
         component_id=node.component_id,
@@ -536,6 +541,19 @@ class AdaptiveInferenceOrchestrator:
                         max(256, int(last_synth.input_params.get("max_tokens", synth_max_tokens))),
                         rem_tokens_for_adapt,
                     )
+                elif (
+                    failure_category == "low_confidence"
+                    and last_synth is not None
+                    and last_synth.component_id == "model.advanced"
+                    and prompt_mode != "verifier_refined"
+                ):
+                    failed_critiques = "; ".join(
+                        v.details for v in verifications if v.passed is False
+                    ) or "Refine clarity and completeness."
+                    prompt_mode = "verifier_refined"
+                    esc_system_prompt = (
+                        f"{esc_system_prompt} " if esc_system_prompt else ""
+                    ) + f"Address prior verification critique: {failed_critiques[:240]}"
                 if missing_evidence and ret_nodes:
                     ret_top_k = 8 if request.optimization_preference == "reliability" else 6
                     candidate_key, new_strategy_label = _strategy_fingerprint(
