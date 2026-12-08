@@ -285,9 +285,17 @@ def test_p11_v2_fairness_modes_and_quota_live_plans_make_zero_calls(tmp_path) ->
     assert plans["plan_b_matched_comparison"]["estimated_external_attempts"] <= 30
     assert plans["plan_c_extended_sweep"]["hard_max_external_attempts"] == 60
     assert plans["plan_c_extended_sweep"]["estimated_external_attempts"] <= 60
+    from app.benchmark.v2_runner import load_latest_v2_evidence
+
+    ev_missing = load_latest_v2_evidence(tmp_path / "missing_v2.json")
+    assert ev_missing.status == "not_run_yet"
+    assert ev_missing.live_evaluation_pending is True
     ev = client.get("/api/v1/benchmarks/v2/evidence").json()
-    assert ev["status"] == "not_run_yet"
-    assert ev["live_evaluation_pending"] is True
+    assert ev["status"] in {"not_run_yet", "available"}
+    if ev["status"] == "not_run_yet":
+        assert ev["live_evaluation_pending"] is True
+    else:
+        assert ev["evidence"]["plan_id"] == "plan_a_minimal_smoke"
     assert provider_calls == 0
 
 
@@ -434,4 +442,8 @@ def test_p11_phase11_evidence_bundle_reads_persisted_files_and_handles_missing(t
     assert len(ev["failure_recovery"]["scenario_deltas"]) == 12
     assert ev["feedback_optimizer"]["status"] == "available"
     assert ev["feedback_optimizer"]["production_db_check"]["production_db_unchanged"] is True
-    assert ev["v2_live_evidence"]["live_evaluation_pending"] is True
+    assert isinstance(ev["v2_live_evidence"]["live_evaluation_pending"], bool)
+    if ev["v2_live_evidence"]["status"] == "available":
+        assert ev["v2_live_evidence"]["evidence"]["execution_mode"] == "live_approved"
+    else:
+        assert ev["v2_live_evidence"]["live_evaluation_pending"] is True

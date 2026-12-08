@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-08 (Phase 11 Scientific Evaluation, Optimization Validation and Competitive Benchmarking complete on `feature/advanced-inference-optimization`)
-**Current Phase**: Phase 11 — Scientific Evaluation & Benchmarking (**Branch `feature/advanced-inference-optimization` verified offline & via headless Chrome CDP; `main` @ `bef64910387a11eea40a3878af214329524f1905` (`v1.0.0-snh26`, `v1.1.0-snh26`) preserved intact; `0` live Gemini API quota spent; live V2 Plans A/B/C awaiting explicit owner approval**)
+**Last Updated**: 2026-12-08 (Phase 12 Final Live Validation, Release `v2.0.0-snh26`, and Hackathon Handover complete)
+**Current Phase**: Phase 12 — Final Live Validation & Release `v2.0.0-snh26` (**Plan A `8/10` + `af7d62d5e302` `2/10` = `10/10` authorized external Gemini calls; `136/136` Pytest, `21/21` Vitest, `tsc -b` + `vite build`, `14/14` Chrome CDP viewport checks; preserved `v1.0.0-snh26` and `v1.1.0-snh26` intact**)
 
 ---
 
@@ -410,3 +410,14 @@ Inspection of `neuroroute_benchmarks.db` (`inference_runs`, `component_execution
 
 ### Remaining Next Step (Approval-Gated)
 - Live Gemini execution on `neuroroute-upgraded-v2` (**Plan A `<=10` attempts RECOMMENDED**) awaits explicit owner authorization.
+
+---
+
+## Phase 12 — Final Live Validation (`Plan A`), Budget Calibration & `v2.0.0-snh26` Release
+
+### Completed Tasks (`10 / 10` Global External Attempts)
+- [x] **Managed Services & WinNAT Port Resilience**: Verified backend (`127.0.0.1:8000`) and frontend (`127.0.0.1:5173`, with automatic `start-dev.ps1` + CORS fallback to `127.0.0.1:5240` when Windows WinNAT reserves `5135–5234`) alongside all 4 configured Gemini slots (`0` unnecessary connectivity probes).
+- [x] **Hardened V2 Budget Accounting ([v2_runner.py](./backend/app/benchmark/v2_runner.py))**: Tightened global cap accounting against `max(used_external_calls, used_http_attempts)` (`min(3, remaining_calls)`) and added immediate halt on `auth_error` and `provider_unavailable` alongside `HTTP 429`.
+- [x] **Approved Plan A Live Validation (`v2run-a787c5cb4126`, `8 / 10` external attempts)**: Executed all `13/13` cases cleanly (`cooldown_seconds=1.5`, `persist_results=true`): `deterministic_offline` (`6/6` = **`100.0%`**, `0` calls, `4.0 ms` median) and `live_or_mocked` (`5/7` = **`71.43%`** strict exact-phrase pass rate, `8` attempts; honest disclosure of `"triangle, red"` & `"does not contain information..."` strict substring misses).
+- [x] **Empirical `af7d62d5e302` `MAX_TOKENS` Calibration & Validation (`2 / 10` external attempts)**: Reproduced live `MAX_TOKENS` at `896` tokens (`603` thinking + `289` completion tokens on Attempt #9), calibrated role-scoped `synth` thinking headroom in [`dag.py`](./backend/app/engine/dag.py) (`low=768` -> `1408` tokens), and verified Attempt #10 (`max_model_calls=1`, `max_escalations=0`) completed on `gemini-3-flash-preview` with **`finishReason: STOP`**, **`867` visible completion tokens** (`3,722` chars), and **`443` thinking tokens** (`1,323` total).
+- [x] **Live Plan A UI Surface & Final Release Verification**: Updated [`Phase11EvidencePanel.tsx`](./frontend/src/components/Phase11EvidencePanel.tsx) to display persisted `v2run-a787c5cb4126` results cleanly, updated `test_benchmark_v2.py` to support both pre-run and persisted live evidence hermetically, captured `21_live_plan_a_evidence.png`, re-verified **`136 / 136` Pytest**, **`21 / 21` Vitest**, `tsc -b`, `vite build`, `14 / 14` Chrome CDP route checks, Git history secret scan (`0` matches), `neuroroute.db` (`inference_feedback=0`, `routing_feedback_stats=0`), and `neuroroute_benchmarks.db` (`3` historical sessions untouched).

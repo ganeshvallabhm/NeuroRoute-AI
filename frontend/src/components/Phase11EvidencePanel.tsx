@@ -164,9 +164,11 @@ export function Phase11EvidencePanel({
                 detail={
                   v2Live?.live_evaluation_pending
                     ? "LIVE EVALUATION PENDING · Quota plans require owner confirmation"
+                    : v2Live?.evidence
+                    ? `LIVE PLAN A (${v2Live.evidence.used_http_attempts}/${v2Live.evidence.hard_max_external_calls} attempts) · ${v2Live.evidence.total_pairs_executed}/${v2Live.evidence.total_pairs_planned} pairs`
                     : v2Live?.message ?? "No artifact loaded"
                 }
-                tone="amber"
+                tone={v2Live?.live_evaluation_pending ? "amber" : "teal"}
               />
             </div>
 
@@ -297,7 +299,11 @@ export function Phase11EvidencePanel({
       <Panel
         title="Quota-conscious upgraded_v2 execution & live approval plans"
         subtitle="Deterministic V2 cases execute completely offline; live sweeps remain locked until explicit owner approval."
-        action={<span className="badge-tag badge-tag--amber">LIVE EVALUATION PENDING</span>}
+        action={
+          <span className={`badge-tag ${v2Live?.live_evaluation_pending ? "badge-tag--amber" : "badge-tag--teal"}`}>
+            {v2Live?.live_evaluation_pending ? "LIVE EVALUATION PENDING" : "LIVE PLAN A COMPLETED"}
+          </span>
+        }
       >
         <div className="stack-md">
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "12px", justifyContent: "space-between" }}>
@@ -324,6 +330,51 @@ export function Phase11EvidencePanel({
               {Math.round((v2DetRun.pipeline_metrics.adaptive?.overall_pass_rate ?? 0) * 100)}% pass rate ·{" "}
               <strong>{v2DetRun.used_external_calls} external API calls</strong> · DB unchanged.
             </InlineNotice>
+          ) : null}
+
+          {v2Live?.status === "available" && v2Live.evidence && Array.isArray(v2Live.evidence.observations) ? (
+            <div className="stack-sm" aria-label="Live Plan A V2 validation results">
+              <InlineNotice tone="success">
+                <strong>Persisted Live Plan A Run ({v2Live.evidence.run_id})</strong>: status{" "}
+                <code>{v2Live.evidence.status}</code> ·{" "}
+                <strong>{v2Live.evidence.used_http_attempts}/{v2Live.evidence.hard_max_external_calls}</strong> external HTTP attempts ·{" "}
+                {(v2Live.evidence.cohorts ?? []).map((cohort) => (
+                  <span key={cohort.evaluation_mode} style={{ marginLeft: "8px" }}>
+                    <code>{cohort.evaluation_mode}</code>:{" "}
+                    {Math.round((cohort.pipelines.adaptive?.overall_pass_rate ?? 0) * 100)}% (
+                    {cohort.case_ids.length} cases, {cohort.pipelines.adaptive?.model_calls ?? 0} calls)
+                  </span>
+                ))}
+              </InlineNotice>
+              <div className="table-scroll" style={{ maxHeight: "320px" }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Case ID</th>
+                      <th>Cohort</th>
+                      <th>Status</th>
+                      <th>Grader</th>
+                      <th>Calls</th>
+                      <th>Latency</th>
+                      <th>Observed output</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {v2Live.evidence.observations.map((obs) => (
+                      <tr key={`${obs.pipeline}-${obs.case_id}`}>
+                        <td><code>{obs.case_id}</code></td>
+                        <td><code>{obs.evaluation_mode ?? "unknown"}</code></td>
+                        <td><StatePill state={obs.execution_status} /></td>
+                        <td><StatePill state={obs.correct ? "verified" : "failed"} /></td>
+                        <td className="mono">{obs.model_calls ?? "—"}</td>
+                        <td className="mono">{obs.latency_ms !== null ? `${obs.latency_ms} ms` : "—"}</td>
+                        <td style={{ maxWidth: "340px", overflowWrap: "anywhere" }}>{obs.answer ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           ) : null}
 
           {v2LivePlans && Array.isArray(v2LivePlans.plans) && v2LivePlans.plans.length > 0 ? (

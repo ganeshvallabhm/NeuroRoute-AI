@@ -13,7 +13,10 @@ $NodeCommand = Get-Command node.exe -ErrorAction SilentlyContinue
 $StateDir = Join-Path $RepoRoot ".neuroroute-dev"
 $StatePath = Join-Path $StateDir "launcher.json"
 $BackendUrl = "http://127.0.0.1:8000"
-$FrontendUrl = "http://127.0.0.1:5173"
+$PrimaryFrontendPort = 5173
+$FallbackFrontendPort = 5240
+$FrontendPort = $PrimaryFrontendPort
+$FrontendUrl = "http://127.0.0.1:$FrontendPort"
 $PowerShellExe = Join-Path $PSHOME "powershell.exe"
 
 if (-not (Test-Path $Python -PathType Leaf)) {
@@ -29,6 +32,21 @@ if (-not $NodeCommand) {
 function Get-PortListener([int]$Port) {
     return Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
         Select-Object -First 1
+}
+
+function Test-PortBindable([int]$Port) {
+    $listener = $null
+    try {
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
+        $listener.Start()
+        return $true
+    } catch {
+        return $false
+    } finally {
+        if ($listener) {
+            try { $listener.Stop() } catch {}
+        }
+    }
 }
 
 function Test-BackendService {
@@ -83,7 +101,15 @@ try {
     New-Item -ItemType Directory -Path $StateDir -Force | Out-Null
 
     $backendListener = Get-PortListener 8000
-    $frontendListener = Get-PortListener 5173
+    $frontendListener = Get-PortListener $PrimaryFrontendPort
+    if (-not $frontendListener) {
+        $fallbackListener = Get-PortListener $FallbackFrontendPort
+        if ($fallbackListener) {
+            $FrontendPort = $FallbackFrontendPort
+            $FrontendUrl = "http://127.0.0.1:$FrontendPort"
+            $frontendListener = $fallbackListener
+        }
+    }
     $backendReady = $false
     $frontendReady = $false
     if ($backendListener) {
@@ -96,9 +122,13 @@ try {
     if ($frontendListener) {
         $frontendReady = Test-FrontendService
         if (-not $frontendReady) {
-            throw "Port 5173 is occupied by a service that did not identify itself as the NeuroRoute frontend (PID $($frontendListener.OwningProcess)). Stop or reconfigure that service manually; no process was terminated."
+            throw "Port $FrontendPort is occupied by a service that did not identify itself as the NeuroRoute frontend (PID $($frontendListener.OwningProcess)). Stop or reconfigure that service manually; no process was terminated."
         }
         Write-Host "NeuroRoute frontend is already responding at $FrontendUrl; not starting a duplicate."
+    } elseif (-not (Test-PortBindable $PrimaryFrontendPort)) {
+        Write-Warning "Port $PrimaryFrontendPort cannot be bound on 127.0.0.1 (likely Windows WinNAT TCP exclusion range); falling back to port $FallbackFrontendPort."
+        $FrontendPort = $FallbackFrontendPort
+        $FrontendUrl = "http://127.0.0.1:$FrontendPort"
     }
 
     $existingOwned = @()
@@ -122,12 +152,15 @@ try {
 
     $runId = [Guid]::NewGuid().ToString("N")
     $owned = @($existingOwned)
+    if ($FrontendPort -ne $PrimaryFrontendPort) {
+        $env:NEUROROUTE_CORS_ORIGINS = '["http://localhost:5173","http://127.0.0.1:5173","http://localhost:' + $FrontendPort + '","http://127.0.0.1:' + $FrontendPort + '"]'
+    }
     if (-not $backendReady) {
         $backendCommand = "Set-Location -LiteralPath '$RepoRoot'; & '$Python' -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000"
         $owned += Start-ManagedWindow "backend" $backendCommand $runId
     }
     if (-not $frontendReady) {
-        $frontendCommand = "Set-Location -LiteralPath '$FrontendDir'; & '$($NodeCommand.Source)' '$ViteCli' --host 127.0.0.1 --port 5173"
+        $frontendCommand = "Set-Location -LiteralPath '$FrontendDir'; & '$($NodeCommand.Source)' '$ViteCli' --host 127.0.0.1 --port $FrontendPort"
         $owned += Start-ManagedWindow "frontend" $frontendCommand $runId
     }
 

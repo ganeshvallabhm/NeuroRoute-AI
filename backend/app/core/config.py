@@ -42,6 +42,8 @@ class Settings(BaseSettings):
         default_factory=lambda: [
             "http://localhost:5173",
             "http://127.0.0.1:5173",
+            "http://localhost:5240",
+            "http://127.0.0.1:5240",
         ]
     )
     neuroroute_database_url: str = "sqlite:///./neuroroute.db"

@@ -41,8 +41,17 @@ def _thinking_overhead_tokens(
     provider: str | None,
     model_id: str | None,
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None,
+    role: Literal["synth", "verifier", "vision"] = "synth",
 ) -> int:
     if not is_thinking_capable_model(provider, model_id):
+        return 0
+    if role == "synth":
+        if reasoning_effort == "high":
+            return 1280
+        if reasoning_effort == "medium":
+            return 960
+        if reasoning_effort == "low":
+            return 768
         return 0
     if reasoning_effort == "high":
         return 768
@@ -99,6 +108,7 @@ def allocate_output_budget(
         provider=provider,
         model_id=model_id,
         reasoning_effort=reasoning_effort,
+        role=role,
     )
     if role == "verifier":
         table = {"speed": 64, "cost_efficiency": 64, "balanced": 96, "reliability": 128}

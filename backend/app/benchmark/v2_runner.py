@@ -601,7 +601,7 @@ async def run_v2_bounded_benchmark(
                     halted_reason = "max_execution_seconds_reached"
                     break
 
-                remaining_calls = max(0, hard_cap - used_external_calls)
+                remaining_calls = max(0, hard_cap - max(used_external_calls, used_http_attempts))
                 is_det_zero = pipeline == "adaptive" and _is_adaptive_zero_call(case)
                 needs_model = (
                     (pipeline != "adaptive" and not case.image and case.override_max_model_calls != 0)
@@ -614,6 +614,7 @@ async def run_v2_bounded_benchmark(
 
                 source_texts = [doc_texts[rel] for rel in case.documents]
                 mode = case.evaluation_mode or CATEGORY_EVALUATION_MODE[case.category]
+                fatal_stop_reason: str | None = None
 
                 if pipeline != "adaptive":
                     obs, calls_used, attempts_used, rate_limited = await _execute_fixed_case(
@@ -626,6 +627,8 @@ async def run_v2_bounded_benchmark(
                         remaining_external_budget=remaining_calls,
                         case_timeout_seconds=min(30.0, max(1.0, request.max_execution_seconds - elapsed)),
                     )
+                    if rate_limited:
+                        fatal_stop_reason = "rate_limited_429"
                 else:
                     image_b64: str | None = None
                     image_ct: str | None = None
@@ -637,7 +640,7 @@ async def run_v2_bounded_benchmark(
                     case_call_cap = (
                         case.override_max_model_calls
                         if case.override_max_model_calls is not None
-                        else min(4, remaining_calls)
+                        else min(3, remaining_calls)
                     )
                     res = await orchestrator.run(
                         InferRequest(
@@ -667,6 +670,12 @@ async def run_v2_bounded_benchmark(
                         "429" in w or "rate limit" in w.lower() or "quota" in w.lower()
                         for w in res.warnings
                     )
+                    if rate_limited:
+                        fatal_stop_reason = "rate_limited_429"
+                    elif res.error_category == "auth_error":
+                        fatal_stop_reason = "auth_error"
+                    elif res.error_category in {"unreachable", "model_unavailable"}:
+                        fatal_stop_reason = "provider_unavailable"
                     calls_used = res.model_calls
                     attempts_used = res.budget_usage.http_attempts
                     obs = UpgradedCaseObservation(
@@ -704,9 +713,13 @@ async def run_v2_bounded_benchmark(
                 used_external_calls += calls_used
                 used_http_attempts += attempts_used
 
-                if rate_limited and request.stop_on_429:
+                if fatal_stop_reason == "rate_limited_429" and request.stop_on_429:
                     run_status = "halted_429_rate_limited"
                     halted_reason = "rate_limited_429"
+                    break
+                if fatal_stop_reason in {"auth_error", "provider_unavailable"}:
+                    run_status = "partial_budget_stopped"
+                    halted_reason = fatal_stop_reason
                     break
 
                 if attempts_used > 0 and request.cooldown_seconds > 0:
