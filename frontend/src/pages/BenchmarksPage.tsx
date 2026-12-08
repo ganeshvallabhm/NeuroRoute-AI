@@ -217,6 +217,7 @@ export function BenchmarksPage(): ReactElement {
   const [outcomeFilter, setOutcomeFilter] = useState("all");
   const [inspectedResult, setInspectedResult] = useState<BenchmarkResultDTO | null>(null);
   const startLock = useRef(false);
+  const userSelectedSuiteRef = useRef(false);
 
   const isV2Suite = selectedSuite === "upgraded_v2";
   const v1Suite: "smoke" | "full" = isV2Suite ? "smoke" : selectedSuite;
@@ -294,7 +295,9 @@ export function BenchmarksPage(): ReactElement {
         setSession(latest);
         shouldContinue = !benchmarkTerminalStatuses.has(latest.status);
         if (firstLoad) {
-          setSelectedSuite(latest.suite);
+          if (!userSelectedSuiteRef.current) {
+            setSelectedSuite(latest.suite);
+          }
           const stored = latest.configuration;
           const preference = stored.optimization_preference;
           setConfiguration({
@@ -712,6 +715,7 @@ export function BenchmarksPage(): ReactElement {
               value={selectedSuite}
               onChange={(event) => {
                 const suite = event.target.value as "smoke" | "full" | "upgraded_v2";
+                userSelectedSuiteRef.current = true;
                 setSelectedSuite(suite);
                 if (suite === "upgraded_v2") {
                   setDryRun(null);
