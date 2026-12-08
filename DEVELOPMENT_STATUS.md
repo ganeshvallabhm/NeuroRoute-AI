@@ -1,7 +1,7 @@
 # DEVELOPMENT_STATUS.md — Live Project Progress Log
 
-**Last Updated**: 2026-12-06 (Phase 10 Advanced Intelligence and Self-Optimization Upgrade complete on `feature/advanced-inference-optimization`)
-**Current Phase**: Phase 10 — Advanced Intelligence & Self-Optimization (**Branch `feature/advanced-inference-optimization` verified offline & via headless Chrome CDP; `main` @ `bef64910387a11eea40a3878af214329524f1905` (`v1.0.0-snh26`, `v1.1.0-snh26`) preserved intact; `0` Gemini API quota spent during Phase 10 verification**)
+**Last Updated**: 2026-12-08 (Phase 11 Scientific Evaluation, Optimization Validation and Competitive Benchmarking complete on `feature/advanced-inference-optimization`)
+**Current Phase**: Phase 11 — Scientific Evaluation & Benchmarking (**Branch `feature/advanced-inference-optimization` verified offline & via headless Chrome CDP; `main` @ `bef64910387a11eea40a3878af214329524f1905` (`v1.0.0-snh26`, `v1.1.0-snh26`) preserved intact; `0` live Gemini API quota spent; live V2 Plans A/B/C awaiting explicit owner approval**)
 
 ---
 
@@ -389,3 +389,24 @@ Inspection of `neuroroute_benchmarks.db` (`inference_runs`, `component_execution
 - **Frontend TypeScript / Vitest / Build**: `tsc -b` (`0` errors), **`20 passed, 0 failed`** (`17.03s`), `vite build` (`2246` modules, `8.99s`).
 - **Live Offline API & Chrome CDP QA**: `7/7` desktop (`1440x900`) & `2/2` mobile (`390x844`) views checked with `0` console/page/HTTP/overflow errors; `neuroroute.db` `inference_feedback == 0`, `neuroroute_benchmarks.db` `benchmark_sessions == 3`.
 - **Supporting Docs**: [ADVANCED_UPGRADE_REPORT.md](./SUBMISSION_PREPARATION/ADVANCED_UPGRADE_REPORT.md), [ADVANCED_TEST_RESULTS.json](./SUBMISSION_PREPARATION/ADVANCED_TEST_RESULTS.json), [REQUIREMENT_TRACEABILITY_MATRIX.md](./docs/REQUIREMENT_TRACEABILITY_MATRIX.md), [ADVANCED_OPTIMIZATION_PLAN.md](./docs/ADVANCED_OPTIMIZATION_PLAN.md), [FAILURE_AWARE_ESCALATION.md](./docs/FAILURE_AWARE_ESCALATION.md), [FEEDBACK_OPTIMIZATION_EVALUATION.md](./docs/FEEDBACK_OPTIMIZATION_EVALUATION.md), [UPGRADED_BENCHMARK_METHODOLOGY.md](./docs/UPGRADED_BENCHMARK_METHODOLOGY.md).
+
+---
+
+## Phase 11 — Scientific Evaluation, Optimization Validation & Competitive Benchmarking (`feature/advanced-inference-optimization`)
+
+### Completed Tasks & Audit Fixes
+- [x] **Isolated Side-by-Side 48-Case NL & Symbolic Evaluation (`eval_nl_arithmetic.py`)**: Evaluated held-out `48` queries (`32` eligible + `16` non-offload guardrails, `0` dev overlap) against extracted `v1.1.0-snh26` (`bef6491`) at `0` external calls: offload improved `15.62% -> 100.0%` (`5/32 -> 32/32`, `>=27` calls avoided, `1.355 ms` local median), `0/16` false positives (`43.75% -> 100%` overall routing). Fixed `raw_candidate` comma span (`2,500 * 4 - 500`) and `[A-Za-z]+-\d{2,}-\d+` (`Order ID INV-2026-8841`) in `estimator.py`.
+- [x] **Controlled 12-Scenario Fault-Injection Evaluation (`eval_failure_recovery.py`)**: Verified recovery `80.0% -> 100.0%` (`4/5 -> 5/5`) and terminal zero-escalation halt `83.33% -> 100.0%` (`5/6 -> 6/6`). Fixed `vision.py` MIME/PIL rejection to emit `unsupported_modality` (`fr-06`) and `orchestrator.py` verifier critique injection (`prompt_mode="verifier_refined"`, `fr-05`).
+- [x] **Optimizer Lifecycle & Threshold Sensitivity (`eval_feedback_optimizer.py`)**: Verified `10/10` policy lifecycle checks + `0` noise flips in isolated SQLite (`neuroroute.db` `inference_feedback=0`, `routing_feedback_stats=0`), documenting `correctness_floor` sensitivity (`0.55` vs recommended `0.70–0.75` at `>=20` live samples/band).
+- [x] **V2 Fairness Audit & Bounded V2 Runner (`v2.py`, `v2_runner.py`, `api/benchmarks.py`)**: Tagged all `22` V2 cases with `evaluation_mode` (`deterministic_offline=6`, `mocked_fault_injection=2`, `live_or_mocked=14`), added `GET /api/v1/benchmarks/v2/live-plans` (`Plan A <=10`, `Plan B <=30`, `Plan C <=60`), approval-gated `POST /api/v1/benchmarks/v2/run` (`429` stop + `:memory:` isolation), and `GET /api/v1/benchmarks/phase11-evidence`.
+- [x] **Evaluation UI & Visualizations (`BenchmarksPage.tsx`, `Phase11EvidencePanel.tsx`)**: Added V2 suite dry-run selector, `0`-call deterministic V2 execution button, Plan A/B/C quota view, and provenance-separated Phase 11 comparison charts; fixed `userSelectedSuiteRef` race on initial load.
+
+### Observed Phase 11 Verification Results (`0` live Gemini API calls spent)
+- **Backend Pytest** (`.\backend\.venv\Scripts\python.exe -m pytest backend/tests -v`): **`136 passed, 0 failed, 0 skipped`** in `16.33s` (`+7` Phase 11 tests).
+- **Frontend TypeScript / Vitest / Build**: `tsc -b` (`0` errors), **`21 passed, 0 failed`** (`5.36s`), `vite build` clean.
+- **Headless Chrome CDP QA & Screenshots**: `14/14` desktop (`1440x900`) and mobile (`390x844`) route checks passed with `0` overflow, `0` console errors, `0` page errors, `0` HTTP `>=400` errors, and `6` Phase 11 PNGs captured (`SUBMISSION_PREPARATION/SCREENSHOTS/15_*.png`..`20_*.png`, preserving `01`..`14`).
+- **Database Integrity**: `neuroroute.db` `inference_feedback == 0`, `routing_feedback_stats == 0`; `neuroroute_benchmarks.db` preserves all `3` historical sessions (`ecffcc37`, `32b82d7f`, `1de6d747`).
+- **Phase 11 Reports**: [SCIENTIFIC_EVALUATION_REPORT.md](./docs/SCIENTIFIC_EVALUATION_REPORT.md), [BASELINE_VS_UPGRADED_COMPARISON.md](./docs/BASELINE_VS_UPGRADED_COMPARISON.md), [OPTIMIZER_STABILITY_ANALYSIS.md](./docs/OPTIMIZER_STABILITY_ANALYSIS.md), [LIVE_BENCHMARK_EXECUTION_PLAN.md](./docs/LIVE_BENCHMARK_EXECUTION_PLAN.md), [PHASE_11_EVALUATION_REPORT.md](./SUBMISSION_PREPARATION/PHASE_11_EVALUATION_REPORT.md), [LIVE_BENCHMARK_APPROVAL_PLAN.md](./SUBMISSION_PREPARATION/LIVE_BENCHMARK_APPROVAL_PLAN.md).
+
+### Remaining Next Step (Approval-Gated)
+- Live Gemini execution on `neuroroute-upgraded-v2` (**Plan A `<=10` attempts RECOMMENDED**) awaits explicit owner authorization.
